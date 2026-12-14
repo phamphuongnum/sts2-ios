@@ -209,7 +209,7 @@ public static class OsDebugInfo
 		handler.AppendLiteral("Rendering device name: ");
 		handler.AppendFormatted(renderingDevice?.GetDeviceName() ?? "N/A (headless)");
 		stringBuilder30.AppendLine(ref handler);
-		if (DXGI.CreateDXGIFactory1<IDXGIFactory1>(out IDXGIFactory1 factory) == Result.Ok)
+		if (OS.GetName() == "Windows" && DXGI.CreateDXGIFactory1<IDXGIFactory1>(out IDXGIFactory1 factory) == Result.Ok)
 		{
 			IDXGIAdapter1 adapterOut;
 			for (uint num = 0u; factory.EnumAdapters1(num, out adapterOut) == Result.Ok; num++)
