@@ -420,6 +420,7 @@ jobs:
         run: |
           mkdir -p build/Payload
           cp -R build/sts2.xcarchive/Products/Applications/sts2.app build/Payload/
+          rm -rf build/Payload/sts2.app/PlugIns/Sts2Island*
           cd build
           rm -f sts2-unsigned.ipa
           zip -qry sts2-unsigned.ipa Payload
@@ -429,14 +430,12 @@ jobs:
       - name: Sanity check IPA
         run: |
           unzip -l build/sts2-unsigned.ipa | grep -E 'Payload/sts2.app/(sts2|sts2.pck|Watcher.pck|RegentArt.pck|RegentFemArt.pck|release_info.json|Frameworks/)' || true
-          unzip -l build/sts2-unsigned.ipa | grep -E 'Payload/sts2.app/PlugIns/Sts2Island.appex/(Sts2Island|Info.plist)'
           test -f build/Payload/sts2.app/sts2
           test -f build/Payload/sts2.app/sts2.pck
           test -f build/Payload/sts2.app/Watcher.pck
           test -f build/Payload/sts2.app/RegentArt.pck
           test -f build/Payload/sts2.app/RegentFemArt.pck
           test -f build/Payload/sts2.app/release_info.json
-          test -f build/Payload/sts2.app/PlugIns/Sts2Island.appex/Sts2Island
           du -sh build/Payload/sts2.app
 
       - name: Upload unsigned IPA
