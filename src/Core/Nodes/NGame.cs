@@ -623,6 +623,11 @@ public class NGame : Control
 	public override void _Ready()
 	{
 		_window = GetTree().Root;
+		if (OS.HasFeature("ios") || OS.GetName() == "iOS")
+		{
+			_window.ContentScaleFactor = 0.75f;
+			Engine.MaxFps = 30;
+		}
 		_window.Connect(Viewport.SignalName.SizeChanged, Callable.From(OnWindowChange));
 		ApplySafeArea();
 		this.RemoveChildSafely(WorldEnvironment);
@@ -925,7 +930,7 @@ public class NGame : Control
 		}
 		ApplyMsaa();
 		ApplyFontOversampling();
-		Engine.MaxFps = MobileGraphicsProfile.ClampFrameRate(settings.FpsLimit);
+		Engine.MaxFps = (OS.HasFeature("ios") || OS.GetName() == "iOS") ? 30 : MobileGraphicsProfile.ClampFrameRate(settings.FpsLimit);
 	}
 
 	/// <summary>
@@ -1236,7 +1241,15 @@ public class NGame : Control
 		DynamicIslandReporter.Start(GetTree());
 		ModManager.ResolveStartupWatchdog();
 		LogResourceStats("main menu loaded (essential)");
-		TaskHelper.RunSafely(LoadDeferredStartupAssetsAsync());
+		if (OS.HasFeature("ios") || OS.GetName() == "iOS")
+		{
+			GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+			GC.WaitForPendingFinalizers();
+		}
+		else
+		{
+			TaskHelper.RunSafely(LoadDeferredStartupAssetsAsync());
+		}
 		_joinCallbackHandler?.CheckForCommandLineJoin();
 	}
 
