@@ -5,15 +5,15 @@
 | Item | Value |
 |---|---|
 | File | `sts2-unsigned.ipa` |
-| Size | 1,281,268,994 bytes (~1222 MiB) |
-| SHA256 | `000a3901764cc0f4c00a37b8d0797c861171315e4b12d823c0045cf858f24cd4` |
-| MD5 | `543f36c6dd7840d74b1fc393fbce0089` |
+| Size | 1,281,270,069 bytes (~1222 MiB) |
+| SHA256 | `6d397299d6ceca2bc8886e702ff57bc95398c1beff25fabf8bfae178bb23086c` |
+| MD5 | `796019a49712de3e2993bb7768c23b2f` |
 | Bundle ID | `app.scarlet3615.kumquat5811` |
 | Min iOS | iOS 14.0+ (arm64 devices only, no simulator) |
 | Signing | **Unsigned** — must be signed before installing |
 | Game Version | 0.113.1 |
-| Source commit | `351c24a0623195c73078cb3b93d4d18355963418` |
-| Build | GitHub Actions run `49576541682` (macos-15) |
+| Source commit | `5d539f8ac3f05eb774d5c6ebe83c279751b366c9` |
+| Build | GitHub Actions run `49589033937` (macos-15) |
 | Download | https://github.com/phamphuongnum/sts2-ios/releases/download/v0.113.1-ios/sts2-unsigned.ipa |
 
 > Values above are automatically synced and verified by `tools/refresh_release_notes.py --verify INSTALL_IOS.md` on every CI build.
@@ -22,7 +22,7 @@
 
 ```
 Payload/sts2.app/sts2                                    61,473,048   Main binary (Godot 4.5.1 Mono)
-Payload/sts2.app/Frameworks/sts2.dylib                  215,574,792   NativeAOT game logic
+Payload/sts2.app/Frameworks/sts2.dylib                  215,575,000   NativeAOT game logic
 Payload/sts2.app/Frameworks/libswift_Concurrency.dylib    7,741,808   Swift concurrency runtime
 Payload/sts2.app/Frameworks/libspine_godot.ios.template_release.framework/
   libspine_godot.ios.template_release                     1,273,248   Spine 4.2 GDExtension
