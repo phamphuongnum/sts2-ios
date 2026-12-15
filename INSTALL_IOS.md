@@ -5,16 +5,16 @@
 | 项目 | 值 |
 |---|---|
 | 文件名 | `sts2-unsigned.ipa` |
-| 大小 | 1,469,683,834 字节（约 1402 MiB） |
-| SHA256 | `d3680f88aad5d53465a8fd1db971a867f538befa90557fcfe14f4af731cb2ad1` |
-| MD5 | `ee0aede0ee82c0d5dbf0caa5ea9a1553` |
+| 大小 |    501,928,773 字节（约 479 MiB） |
+| SHA256 | `20bd335e9fa9fcbdbfd22a267724fa75bf623d9c3e13cc67c2b1e01f25096c8e` |
+| MD5 | `f449146cf42190c319e64db2bc9ff75d` |
 | Bundle ID | `com.placeholder.sts2` |
 | 最低系统 | iOS 14.0（灵动岛要 16.1+） |
 | 架构 | arm64（真机，模拟器不支持） |
 | 签名 | **未签名**，需要自己签 |
 | 游戏版本 | 0.113.1 |
-| 源码 commit | `2edeca0cd35f375dce862490bdd5e2de1232e637` |
-| 构建 | GitHub Actions run `45142585216`（macos-15） |
+| 源码 commit | `981de69bca55890563b22349c72602b18ce3dc4b` |
+| 构建 | GitHub Actions run `49441171287`（macos-15） |
 | 下载 | https://github.com/HDZ123321/sts2-ios/releases/download/v0.113.1-ios/sts2-unsigned.ipa |
 
 > 上面这几行与 release `v0.113.1-ios` 的资产逐字节一致；CI 每次构建后会跑
@@ -23,21 +23,21 @@
 包内结构：
 
 ```
-Payload/sts2.app/sts2                                    61,473,048   主程序（libgodot 链接产物）
+Payload/sts2.app/sts2                                    61,308,328   主程序（libgodot 链接产物）
 Payload/sts2.app/Frameworks/sts2.dylib                  242,552,584   NativeAOT 产物（游戏逻辑）
 Payload/sts2.app/Frameworks/libswift_Concurrency.dylib    7,741,808   Swift 并发运行时（back-deploy）
 Payload/sts2.app/Frameworks/libspine_godot.ios.template_release.framework/
   libspine_godot.ios.template_release                     1,273,248   spine-godot（骨骼动画）
 Payload/sts2.app/Frameworks/fmod.ios.template_release.framework/
   fmod.ios.template_release                               4,287,144   fmod-godot（音频引擎）
-Payload/sts2.app/PlugIns/Sts2Island.appex/Sts2Island        242,744   灵动岛 Live Activity 扩展
-Payload/sts2.app/PlugIns/Sts2Island.appex/Info.plist          1,132   com.placeholder.sts2.island
-Payload/sts2.app/sts2.pck                             2,149,457,068   全部游戏资源（含 13 个 FMOD bank）
+Payload/sts2.app/PlugIns/Sts2Island.appex/Sts2Island              0   灵动岛 Live Activity 扩展
+Payload/sts2.app/PlugIns/Sts2Island.appex/Info.plist              0   com.placeholder.sts2.island
+Payload/sts2.app/sts2.pck                               861,995,020   全部游戏资源（含 13 个 FMOD bank）
 Payload/sts2.app/Watcher.pck                             18,610,100   Watcher 角色资源
 Payload/sts2.app/RegentArt.pck                           34,585,560   Regent 动漫立绘
 Payload/sts2.app/RegentFemArt.pck                        62,555,600   Regent 女性立绘
 Payload/sts2.app/release_info.json                              167   构建溯源（版本 / commit / 构建时间）
-Payload/sts2.app/Info.plist                                   1,639
+Payload/sts2.app/Info.plist                                   1,646
 ```
 
 `Watcher.pck` / `RegentArt.pck` / `RegentFemArt.pck` 三个内容包由 CI 从仓库的 `res/`
