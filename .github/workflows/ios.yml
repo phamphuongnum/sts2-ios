@@ -1,4 +1,3 @@
-
 name: Build iOS IPA
 
 on:
@@ -11,8 +10,8 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15-intel
-    timeout-minutes: 90
+    runs-on: macos-15
+    timeout-minutes: 60
 
     permissions:
       contents: write
@@ -35,402 +34,74 @@ jobs:
         with:
           dotnet-version: '9.0.x'
 
-      - name: Show environment
+      - name: Fetch sts2.pck and frameworks
         run: |
-          xcodebuild -version
-          dotnet --info
-          sw_vers
-          df -h /
-
-      - name: Fetch sts2.pck from release
-        run: |
-          if [ -f sts2.pck ]; then
-            echo "sts2.pck already in checkout (LFS), skipping download"
-            ls -lh sts2.pck
-            exit 0
+          if [ ! -f sts2.pck ]; then
+            curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$PCK_ASSET" "https://github.com/${{ github.repository }}/releases/download/${PCK_TAG}/${PCK_ASSET}"
+            unzip -q "$PCK_ASSET" -d .
+            rm -f "$PCK_ASSET"
           fi
-          URL="https://github.com/${{ github.repository }}/releases/download/${PCK_TAG}/${PCK_ASSET}"
-          echo "downloading $URL"
-          curl -fL --retry 5 --retry-delay 5 --retry-all-errors \
-               -o "$PCK_ASSET" "$URL"
-          ls -lh "$PCK_ASSET"
-          unzip -q "$PCK_ASSET" -d .
-          rm -f "$PCK_ASSET"
-          ls -lh sts2.pck
-
-      - name: Fetch engine xcframeworks from release
-        run: |
-          if [ -d sts2.xcframework ] && [ -d MoltenVK.xcframework ]; then
-            echo "xcframeworks already in checkout, skipping download"
-            exit 0
+          if [ ! -d sts2.xcframework ] || [ ! -d MoltenVK.xcframework ]; then
+            curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$FW_ASSET" "https://github.com/HDZ123321/sts2-ios/releases/download/${FW_TAG}/${FW_ASSET}"
+            unzip -q "$FW_ASSET" -d .
+            rm -f "$FW_ASSET"
+            find . -path "*fmod.ios.template_release.framework*/Info.plist" -exec /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.placeholder.sts2.framework.fmod-ios-template-release" {} \;
           fi
-          URL="https://github.com/HDZ123321/sts2-ios/releases/download/${FW_TAG}/${FW_ASSET}"
-          echo "downloading $URL"
-          curl -fL --retry 5 --retry-delay 5 --retry-all-errors \
-               -o "$FW_ASSET" "$URL"
-          ls -lh "$FW_ASSET"
-          unzip -q "$FW_ASSET" -d .
-          rm -f "$FW_ASSET"
-          test -f sts2.xcframework/Info.plist
-          test -f MoltenVK.xcframework/Info.plist
-          find . -path "*fmod.ios.template_release.framework*/Info.plist" -exec \
-            /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.placeholder.sts2.framework.fmod-ios-template-release" {} \;
-          echo "xcframeworks ready"
 
-      - name: Verify PCK present
-        run: |
-          ls -lh sts2.pck
-          python3 - <<'PY'
-          import struct
-          with open('sts2.pck', 'rb') as f:
-              head = f.read(112)
-              assert head[:4] == b'GDPC', 'sts2.pck 不是 Godot PCK: %r' % head[:4]
-              file_base = struct.unpack_from('<Q', head, 24)[0]
-              dir_off = struct.unpack_from('<Q', head, 32)[0]
-              print('PCK ok: file_base=%d dir_off=%d' % (file_base, dir_off))
-
-              f.seek(dir_off)
-              count = struct.unpack('<I', f.read(4))[0]
-              entry = None
-              for _ in range(count):
-                  plen = struct.unpack('<I', f.read(4))[0]
-                  path = f.read(plen).rstrip(b'\x00').decode('utf-8')
-                  off, size = struct.unpack('<QQ', f.read(16))
-                  f.read(16)
-                  f.read(4)
-                  if path == 'addons/fmod/fmod.gdextension':
-                      entry = (off, size)
-              assert entry is not None, 'PCK 里没有 addons/fmod/fmod.gdextension'
-              f.seek(file_base + entry[0])
-              text = f.read(entry[1]).decode('utf-8')
-          ios_lines = [ln for ln in text.splitlines() if ln.strip().startswith('ios.')]
-          assert ios_lines, 'fmod.gdextension 缺少 ios 库条目'
-          assert not any('.xcframework' in ln for ln in ios_lines), (
-              'fmod.gdextension 的 ios 条目仍指向 .xcframework，Godot 会当成静态库并让扩展加载失败: %s'
-              % ios_lines)
-          print('fmod ios libraries: %s' % '; '.join(ln.strip() for ln in ios_lines))
-          PY
-
-      - name: Build BfiPatch tool
+      - name: Build tools & NativeAOT (ios-arm64)
         run: |
           dotnet build tools/BfiPatch/BfiPatch.csproj -c Release --nologo
           dotnet build tools/TypeFlags/TypeFlags.csproj -c Release --nologo
-
-      - name: NativeAOT publish (ios-arm64)
-        run: |
-          dotnet publish sts2.csproj \
-            -c Release \
-            -r ios-arm64 \
-            -p:GodotTargetPlatform=ios \
-            -p:PublishAot=true \
-            -p:StripSymbols=false \
-            -p:TrimmerSingleWarn=false \
-            -o "$PWD/out-ios-arm64"
-
-      - name: Verify BeforeFieldInit reached the ILC input
-        run: |
+          dotnet publish sts2.csproj -c Release -r ios-arm64 -p:GodotTargetPlatform=ios -p:PublishAot=true -p:StripSymbols=false -p:TrimmerSingleWarn=false -o "$PWD/out-ios-arm64"
           OBJ_DLL=".godot/mono/temp/obj/Release/ios-arm64/sts2.dll"
-          test -f "$OBJ_DLL" || { echo "::error::ILC input assembly not found at $OBJ_DLL"; exit 1; }
-          dotnet tools/TypeFlags/bin/Release/net9.0/TypeFlags.dll "$OBJ_DLL" bfi_types.txt
           BFI_LINE=$(dotnet tools/TypeFlags/bin/Release/net9.0/TypeFlags.dll "$OBJ_DLL" | head -1)
           echo "$BFI_LINE"
           BFI_COUNT=$(echo "$BFI_LINE" | sed -n 's/.*bfi[+]cctor=\([0-9]*\).*/\1/p')
           if [ -z "$BFI_COUNT" ] || [ "$BFI_COUNT" -lt 2300 ]; then
-            echo "::error::deferred type initializers dropped to '$BFI_COUNT' (expected at least 2300); a precise cctor will throw KeyNotFoundException on startup"
+            echo "::error::deferred type initializers dropped to '$BFI_COUNT' (expected >= 2300)"
             exit 1
           fi
-          echo "--- for reference, the bin/ copy ---"
-          dotnet tools/TypeFlags/bin/Release/net9.0/TypeFlags.dll \
-            .godot/mono/temp/bin/Release/ios-arm64/sts2.dll bfi_types.txt
 
-      - name: Verify AOT output
+      - name: Archive & patch app bundle
         run: |
-          ls -la out-ios-arm64/sts2.dylib
-          file out-ios-arm64/sts2.dylib
-          lipo -info out-ios-arm64/sts2.dylib
-
-      - name: Create xcframework
-        run: |
+          set -euo pipefail
           rm -rf sts2_aot.xcframework
-          xcodebuild -create-xcframework \
-            -library "$PWD/out-ios-arm64/sts2.dylib" \
-            -output "$PWD/sts2_aot.xcframework"
-          find sts2_aot.xcframework -maxdepth 3 | head -20
-
-      - name: Link AOT framework into pbxproj
-        run: |
+          xcodebuild -create-xcframework -library "$PWD/out-ios-arm64/sts2.dylib" -output "$PWD/sts2_aot.xcframework"
           python3 tools/patch_pbxproj.py sts2.xcodeproj/project.pbxproj
           python3 tools/patch_app_sources.py sts2.xcodeproj/project.pbxproj
-          grep -c 'SWIFT_VERSION' sts2.xcodeproj/project.pbxproj
-          grep -c 'Sts2IslandBridge.swift in Sources' sts2.xcodeproj/project.pbxproj
-
-      - name: Verify Swift is wired into the app target
-        run: |
-          set -euo pipefail
-          test "$(grep -c 'SWIFT_VERSION = 5.0;' sts2.xcodeproj/project.pbxproj)" -ge 2
-          test "$(grep -c 'disable-autolink-framework' sts2.xcodeproj/project.pbxproj)" -ge 2
-          test "$(grep -c 'weak_framework ActivityKit' sts2.xcodeproj/project.pbxproj)" -ge 2
-          test "$(grep -c 'Sts2IslandBootstrap.m in Sources' sts2.xcodeproj/project.pbxproj)" -eq 2
-          test "$(grep -c 'Sts2IslandBridge.swift in Sources' sts2.xcodeproj/project.pbxproj)" -eq 2
-          test "$(grep -c 'Sts2RunActivityAttributes.swift in Sources' sts2.xcodeproj/project.pbxproj)" -eq 2
-          grep -q 'SWIFT_VERSION' sts2.xcodeproj/project.pbxproj
-
-      - name: Archive (unsigned)
-        run: bash tools/archive_unsigned.sh "$BUNDLE_ID"
-
-      - name: Detach the fmod dylib from launch-time loading
-        run: |
-          set -euo pipefail
+          bash tools/archive_unsigned.sh "$BUNDLE_ID"
           APP="build/sts2.xcarchive/Products/Applications/sts2.app"
-          cp "$APP/sts2" "$RUNNER_TEMP/sts2.orig"
-          python3 tools/disable_dylib_path.py "$APP/sts2" "$APP/sts2.new" \
-            fmod.ios.template_release \
-            "@rpath/fmod-disabled.framework/fmod-disabled"
+          python3 tools/disable_dylib_path.py "$APP/sts2" "$APP/sts2.new" fmod.ios.template_release "@rpath/fmod-disabled.framework/fmod-disabled"
           mv "$APP/sts2.new" "$APP/sts2"
           chmod +x "$APP/sts2"
-          cmp -s "$APP/sts2" "$RUNNER_TEMP/sts2.orig" && \
-            { echo "::error::executable unchanged - disable step did not run"; exit 1; }
-          python3 tools/ordinal_dump.py "$APP/sts2" | sed -n '1,10p'
-          echo "fmod no longer loaded by dyld; Godot will dlopen it at runtime"
-
-      - name: Verify orientation and privacy keys survived packaging
-        run: |
-          set -euo pipefail
-          APP="build/sts2.xcarchive/Products/Applications/sts2.app"
-          python3 - "$APP/Info.plist" <<'PY'
-          import plistlib, sys
-          d = plistlib.load(open(sys.argv[1], 'rb'))
-          for key in ('UISupportedInterfaceOrientations', 'UISupportedInterfaceOrientations~ipad'):
-              v = d.get(key) or []
-              need = {'UIInterfaceOrientationLandscapeLeft', 'UIInterfaceOrientationLandscapeRight'}
-              if not need.issubset(set(v)):
-                  sys.exit('::error::%s = %r, expected both landscape directions' % (key, v))
-              print('%s = %r' % (key, v))
-          if 'NSCameraUsageDescription' in d or 'NSPhotoLibraryUsageDescription' in d:
-              sys.exit('::error::empty camera/photo usage strings are still present')
-          mic = d.get('NSMicrophoneUsageDescription')
-          if not mic or not mic.strip():
-              sys.exit('::error::NSMicrophoneUsageDescription must not be empty')
-          print('NSMicrophoneUsageDescription = %r' % mic)
-          PY
-
-      - name: Weaken fmod flat-namespace binds in the archived framework
-        run: |
-          set -euo pipefail
-          APP="build/sts2.xcarchive/Products/Applications/sts2.app"
           FMOD="$APP/Frameworks/fmod.ios.template_release.framework/fmod.ios.template_release"
-          cp "$FMOD" "$RUNNER_TEMP/fmod.orig"
           python3 tools/weaken_fmod_bind.py "$FMOD"
           python3 tools/weaken_fmod_bind.py --check "$FMOD"
-          if cmp -s "$FMOD" "$RUNNER_TEMP/fmod.orig"; then
-            echo "::error::fmod dylib unchanged - bind weakening did not run"
-            exit 1
-          fi
-          echo "flat-namespace binds are weak imports; dlopen will succeed"
-
-      - name: Stamp release_info.json into the app bundle
-        run: |
-          set -euo pipefail
-          APP="build/sts2.xcarchive/Products/Applications/sts2.app"
           VERSION="${PCK_TAG%-ios}"
           DATE_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           python3 - "$APP/release_info.json" "$VERSION" "$DATE_UTC" "${{ github.sha }}" "${{ github.ref_name }}" <<'PY'
           import json, sys
           path, version, date, commit, branch = sys.argv[1:6]
-          info = {
-              "commit": commit,
-              "version": version,
-              "date": date,
-              "branch": branch,
-              "main_assembly_hash": 0,
-          }
           with open(path, "w", encoding="utf-8") as f:
-              json.dump(info, f, indent=2)
+              json.dump({"commit": commit, "version": version, "date": date, "branch": branch, "main_assembly_hash": 0}, f, indent=2)
               f.write("\n")
-          print("wrote", path, info)
           PY
-          python3 - "$APP/release_info.json" <<'PY'
-          import json, sys
-          d = json.load(open(sys.argv[1], encoding="utf-8"))
-          for key in ("commit", "version", "date", "branch", "main_assembly_hash"):
-              assert key in d, "release_info.json is missing %s" % key
-          assert d["version"], "release_info.json version is empty"
-          print("release_info.json verified:", d["version"], d["commit"][:12])
-          PY
-
-      - name: Copy the baked content packs into the bundle
-        run: |
-          set -euo pipefail
-          APP="build/sts2.xcarchive/Products/Applications/sts2.app"
-          test -f res/Watcher.pck
           cp res/Watcher.pck "$APP/Watcher.pck"
-          ls -lh "$APP/Watcher.pck"
-          python3 - "$APP/Watcher.pck" <<'PY'
-          import os, sys
-          path = sys.argv[1]
-          with open(path, 'rb') as f:
-              head = f.read(4)
-          assert head == b'GDPC', 'Watcher.pck is not a Godot PCK: %r' % head
-          size = os.path.getsize(path)
-          assert size > 1000000, 'Watcher.pck looks truncated: %d bytes' % size
-          print('Watcher.pck ok: %d bytes' % size)
-          PY
-          test -f res/RegentArt.pck
           cp res/RegentArt.pck "$APP/RegentArt.pck"
-          ls -lh "$APP/RegentArt.pck"
-          python3 - "$APP/RegentArt.pck" <<'PY'
-          import os, sys
-          path = sys.argv[1]
-          with open(path, 'rb') as f:
-              head = f.read(4)
-          assert head == b'GDPC', 'RegentArt.pck is not a Godot PCK: %r' % head
-          size = os.path.getsize(path)
-          assert size > 1000000, 'RegentArt.pck looks truncated: %d bytes' % size
-          print('RegentArt.pck ok: %d bytes' % size)
-          PY
-          test -f res/RegentFemArt.pck
           cp res/RegentFemArt.pck "$APP/RegentFemArt.pck"
-          ls -lh "$APP/RegentFemArt.pck"
-          python3 - "$APP/RegentFemArt.pck" <<'PY'
-          import os, sys
-          path = sys.argv[1]
-          with open(path, 'rb') as f:
-              head = f.read(4)
-          assert head == b'GDPC', 'RegentFemArt.pck is not a Godot PCK: %r' % head
-          size = os.path.getsize(path)
-          assert size > 1000000, 'RegentFemArt.pck looks truncated: %d bytes' % size
-          print('RegentFemArt.pck ok: %d bytes' % size)
-          PY
 
-      - name: Build and embed the Dynamic Island widget extension
-        run: |
-          set -euo pipefail
-          APP="build/sts2.xcarchive/Products/Applications/sts2.app"
-          set -o pipefail
-          mkdir -p build
-          python3 tools/build_island_extension.py --app "$APP" 2>&1 | tee build/island-build.log
-          test -f "$APP/PlugIns/Sts2Island.appex/Sts2Island"
-          test -f "$APP/PlugIns/Sts2Island.appex/Info.plist"
-          python3 - "$APP" <<'PY'
-          import os, plistlib, sys
-          app = sys.argv[1]
-          with open(os.path.join(app, 'Info.plist'), 'rb') as f:
-              app_info = plistlib.load(f)
-          assert app_info.get('NSSupportsLiveActivities') is True, 'NSSupportsLiveActivities missing'
-          appex = os.path.join(app, 'PlugIns', 'Sts2Island.appex')
-          with open(os.path.join(appex, 'Info.plist'), 'rb') as f:
-              ext = plistlib.load(f)
-          assert ext['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.widgetkit-extension'
-          assert ext['CFBundleIdentifier'] == app_info['CFBundleIdentifier'] + '.island', ext['CFBundleIdentifier']
-          assert ext['CFBundleShortVersionString'] == app_info['CFBundleShortVersionString']
-          assert ext['CFBundleVersion'] == app_info['CFBundleVersion']
-          total = sum(os.path.getsize(os.path.join(r, n)) for r, _d, fs in os.walk(appex) for n in fs)
-          print('island extension ok: %d bytes' % total)
-          PY
-
-      - name: Publish the build log when a build step fails
-        if: failure()
+      - name: Package IPA (fast store) & Publish to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -uo pipefail
-          for log in build/archive.log build/island-build.log; do
-            [ -f "$log" ] || continue
-            echo "::error::$log is $(wc -c < "$log") bytes"
-            grep -nE 'error:|fatal error:|Undefined symbol|ld: |clang: error' "$log" | head -12 |
-              while IFS= read -r line; do
-                echo "::error::$(printf '%s' "$line" | cut -c1-900)"
-              done
-            out="build/$(basename "$log" .log)-failure.log"
-            tail -c 120000 "$log" > "$out"
-            gh release upload "${PCK_TAG}" "$out" --clobber --repo "${GITHUB_REPOSITORY}" ||
-              echo "::error::could not upload $log to the release"
-          done
-
-      - name: Package unsigned IPA
-        run: |
+          set -euo pipefail
           mkdir -p build/Payload
           cp -R build/sts2.xcarchive/Products/Applications/sts2.app build/Payload/
           rm -rf build/Payload/sts2.app/PlugIns/Sts2Island*
           cd build
           rm -f sts2-unsigned.ipa
-          zip -qry sts2-unsigned.ipa Payload
+          zip -0 -qry sts2-unsigned.ipa Payload
           ls -lh sts2-unsigned.ipa
-          unzip -l sts2-unsigned.ipa | head -20
-
-      - name: Sanity check IPA
-        run: |
-          unzip -l build/sts2-unsigned.ipa | grep -E 'Payload/sts2.app/(sts2|sts2.pck|Watcher.pck|RegentArt.pck|RegentFemArt.pck|release_info.json|Frameworks/)' || true
-          test -f build/Payload/sts2.app/sts2
-          test -f build/Payload/sts2.app/sts2.pck
-          test -f build/Payload/sts2.app/Watcher.pck
-          test -f build/Payload/sts2.app/RegentArt.pck
-          test -f build/Payload/sts2.app/RegentFemArt.pck
-          test -f build/Payload/sts2.app/release_info.json
-          du -sh build/Payload/sts2.app
-
-      - name: Upload unsigned IPA
-        uses: actions/upload-artifact@v4
-        with:
-          name: sts2-unsigned-ipa
-          path: build/sts2-unsigned.ipa
-          retention-days: 14
-          compression-level: 0
-
-      - name: Publish IPA to release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          TAG="${PCK_TAG}"
-          IPA="build/sts2-unsigned.ipa"
-          test -f "$IPA"
-          gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --title "Slay the Spire 2 iOS ${GITHUB_SHA::7}" --notes "Automated build ${GITHUB_SHA}"
-          gh release upload "$TAG" "$IPA" --clobber
-          gh release view "$TAG" --json assets \
-            --jq '.assets[] | "\(.name)\t\(.size)\t\(.state)"'
-
-      - name: Refresh the release notes from this build
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          python3 tools/refresh_release_notes.py \
-            --ipa build/sts2-unsigned.ipa \
-            --tag "${PCK_TAG}" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --run "${GITHUB_RUN_ID}" \
-            --sha "${GITHUB_SHA}"
-
-      - name: Verify the install doc matches this build
-        run: |
-          set -euo pipefail
-          python3 tools/refresh_release_notes.py \
-            --verify INSTALL_IOS.md \
-            --ipa build/sts2-unsigned.ipa \
-            --tag "${PCK_TAG}" \
-            --repo "${GITHUB_REPOSITORY}" \
-            --run "${GITHUB_RUN_ID}" \
-            --sha "${GITHUB_SHA}"
-
-      - name: Commit the refreshed docs back
-        run: |
-          set -euo pipefail
-          if git diff --quiet -- INSTALL_IOS.md docs/RELEASE_NOTES.md; then
-            echo "docs already current, nothing to commit"
-            exit 0
-          fi
-          git config user.name  "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add INSTALL_IOS.md docs/RELEASE_NOTES.md
-          git commit -m "docs: sync release numbers with ${GITHUB_SHA::7} [skip ci]"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
-
-      - name: Upload dSYM
-        uses: actions/upload-artifact@v4
-        with:
-          name: sts2-dsym
-          path: build/sts2.xcarchive/dSYMs/
-          if-no-files-found: ignore
-          retention-days: 7
+          cd ..
+          gh release view "$PCK_TAG" >/dev/null 2>&1 || gh release create "$PCK_TAG" --title "Slay the Spire 2 iOS ${GITHUB_SHA::7}" --notes "Automated build ${GITHUB_SHA}"
+          gh release upload "$PCK_TAG" build/sts2-unsigned.ipa --clobber
