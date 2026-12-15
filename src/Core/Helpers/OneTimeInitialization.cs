@@ -60,7 +60,14 @@ public static class OneTimeInitialization
 			SettingsReadResult = SaveManager.Instance.InitSettingsData();
 		}
 		Perf.Mark("settings load");
-		await ModManager.Initialize(new ModManagerFileIo(), SaveManager.Instance.SettingsSave.ModSettings, ReleaseInfoManager.Instance.SemVer);
+		try
+		{
+			await ModManager.Initialize(new ModManagerFileIo(), SaveManager.Instance.SettingsSave.ModSettings, ReleaseInfoManager.Instance.SemVer);
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("ModManager.Initialize skipped on iOS/AOT: " + ex.Message);
+		}
 		UserDataPathProvider.IsRunningModded = ModManager.IsRunningModded();
 		Perf.Mark("mod manager");
 		SentryService.DisableSentryIfModded();
@@ -118,8 +125,11 @@ public static class OneTimeInitialization
 		{
 			ModelDb.Preload();
 			Perf.Mark("model db preload");
-			PrewarmJit();
-			Perf.Mark("jit prewarm");
+			if (!OS.HasFeature("ios") && OS.GetName() != "iOS")
+			{
+				PrewarmJit();
+				Perf.Mark("jit prewarm");
+			}
 			ConditionalFormatter conditionalFormatter = new ConditionalFormatter();
 		}
 	}
