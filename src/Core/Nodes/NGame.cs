@@ -708,9 +708,15 @@ public class NGame : Control
 			await GameStartup();
 			_gameStartupComplete.TrySetResult();
 		}
-		catch
+		catch (Exception ex)
 		{
 			_gameStartupComplete.TrySetResult();
+			Label startupDebugLabel = GetNodeOrNull<Label>("StartupDebugLabel");
+			if (startupDebugLabel != null)
+			{
+				startupDebugLabel.Text = "CRASH: " + ex.GetType().Name + ": " + ex.Message;
+				startupDebugLabel.Visible = true;
+			}
 			TaskHelper.RunSafely(GameStartupError());
 			throw;
 		}
@@ -771,19 +777,40 @@ public class NGame : Control
 	/// </summary>
 	private async Task GameStartup()
 	{
+		Label startupDebugLabel = new Label
+		{
+			Name = "StartupDebugLabel",
+			Text = "Step 1: ExecuteVeryEarly",
+			Position = new Vector2(40, 40),
+			ZIndex = 1000
+		};
+		startupDebugLabel.AddThemeColorOverride("font_color", Colors.Yellow);
+		startupDebugLabel.AddThemeFontSizeOverride("font_size", 28);
+		AddChild(startupDebugLabel);
+
 		Log.Info($"[Startup] cmdline='{string.Join(" ", OS.GetCmdlineArgs())}' perf={Perf.Enabled} release={IsReleaseGame()}");
+		startupDebugLabel.Text = "Step 1: ExecuteVeryEarly";
 		await OneTimeInitialization.ExecuteVeryEarly();
 		Perf.Mark("very early");
 		Node child = NDevConsole.Create();
 		this.AddChildSafely(child);
 		this.MoveChildSafely(child, GetChildCount() - 1);
-		GdModHost.Install(this);
+		startupDebugLabel.Text = "Step 2: GdModHost & Migrator";
+		try
+		{
+			GdModHost.Install(this);
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("GdModHost skipped: " + ex.Message);
+		}
 		AccountScopeUserDataMigrator.MigrateToUserScopedDirectories();
 		AccountScopeUserDataMigrator.ArchiveLegacyData();
 		ProfileAccountScopeMigrator.MigrateToProfileScopedDirectories();
 		ProfileAccountScopeMigrator.ArchiveLegacyData();
 		Task cloudSavesTask = DoCloudSync();
 		Perf.Mark("user data migrations");
+		startupDebugLabel.Text = "Step 3: InitPools & ExecuteEssential";
 		InitPools();
 		OneTimeInitialization.ExecuteEssential();
 		Perf.Mark("essential init");
@@ -799,8 +826,16 @@ public class NGame : Control
 		AudioManager.SetBgmVol(SaveManager.Instance.SettingsSave.VolumeBgm);
 		DebugAudio.SetMasterAudioVolume(SaveManager.Instance.SettingsSave.VolumeMaster);
 		DebugAudio.SetSfxAudioVolume(SaveManager.Instance.SettingsSave.VolumeSfx);
-		LeaderboardManager.Initialize();
-		SteamStatsManager.Initialize();
+		startupDebugLabel.Text = "Step 4: Platform & Saves";
+		try
+		{
+			LeaderboardManager.Initialize();
+			SteamStatsManager.Initialize();
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("Steam services skipped: " + ex.Message);
+		}
 		TimeoutOverlay.Relocalize();
 		Perf.Mark("audio and platform services");
 		while (!cloudSavesTask.IsCompleted)
@@ -844,7 +879,15 @@ public class NGame : Control
 		else if (StartOnMainMenu)
 		{
 			bool skipLogo = DebugSettings.DevSkip || SaveManager.Instance.SettingsSave.SkipIntroLogo || CommandLineHelper.HasArg("fastmp");
+			if (OS.HasFeature("ios") || OS.GetName() == "iOS")
+			{
+				skipLogo = true;
+			}
+			startupDebugLabel.Text = "Step 5: LaunchMainMenu";
 			await LaunchMainMenu(skipLogo);
+			startupDebugLabel.Text = "Step 6: MainMenu Ready";
+			await ToSignal(GetTree().CreateTimer(3.0), SceneTreeTimer.SignalName.Timeout);
+			startupDebugLabel.Visible = false;
 			CheckShowSaveFileError(progressReadResult, prefsReadResult, OneTimeInitialization.SettingsReadResult);
 			CheckShowLocalizationOverrideErrors();
 			CheckShowModdedSaveFilePopup();
