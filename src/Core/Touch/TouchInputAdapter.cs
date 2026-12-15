@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using Godot;
+using Godot.Bridge;
+using Godot.NativeInterop;
 
 namespace MegaCrit.Sts2.Core.Touch;
 
@@ -17,6 +20,44 @@ namespace MegaCrit.Sts2.Core.Touch;
 [ScriptPath("res://src/Core/Touch/TouchInputAdapter.cs")]
 public partial class TouchInputAdapter : Node
 {
+	public new class MethodName : Node.MethodName
+	{
+		public new static readonly StringName _Ready = "_Ready";
+		public new static readonly StringName _Input = "_Input";
+		public new static readonly StringName _Process = "_Process";
+	}
+
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	internal static List<MethodInfo> GetGodotMethodList()
+	{
+		List<MethodInfo> list = new List<MethodInfo>(3);
+		list.Add(new MethodInfo(MethodName._Ready, new PropertyInfo(Variant.Type.Nil, "", PropertyHint.None, "", PropertyUsageFlags.Default, exported: false), MethodFlags.Normal, null, null));
+		list.Add(new MethodInfo(MethodName._Input, new PropertyInfo(Variant.Type.Nil, "", PropertyHint.None, "", PropertyUsageFlags.Default, exported: false), MethodFlags.Normal, new List<PropertyInfo>
+		{
+			new PropertyInfo(Variant.Type.Object, "inputEvent", PropertyHint.None, "", PropertyUsageFlags.Default, new StringName("InputEvent"), exported: false)
+		}, null));
+		list.Add(new MethodInfo(MethodName._Process, new PropertyInfo(Variant.Type.Nil, "", PropertyHint.None, "", PropertyUsageFlags.Default, exported: false), MethodFlags.Normal, new List<PropertyInfo>
+		{
+			new PropertyInfo(Variant.Type.Float, "delta", PropertyHint.None, "", PropertyUsageFlags.Default, exported: false)
+		}, null));
+		return list;
+	}
+
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	protected override bool InvokeGodotClassMethod(in godot_string_name method, NativeVariantPtrArgs args, out godot_variant ret)
+	{
+		if (method == MethodName._Ready && args.Count == 0) { _Ready(); ret = default; return true; }
+		if (method == MethodName._Input && args.Count == 1) { _Input(VariantUtils.ConvertTo<InputEvent>(in args[0])); ret = default; return true; }
+		if (method == MethodName._Process && args.Count == 1) { _Process(VariantUtils.ConvertTo<double>(in args[0])); ret = default; return true; }
+		return base.InvokeGodotClassMethod(in method, args, out ret);
+	}
+
+	[EditorBrowsable(EditorBrowsableState.Never)]
+	protected override bool HasGodotClassMethod(in godot_string_name method)
+	{
+		if (method == MethodName._Ready || method == MethodName._Input || method == MethodName._Process) return true;
+		return base.HasGodotClassMethod(in method);
+	}
 	private const float LongPressSeconds = 0.55f;
 	private const float LongPressMoveTolerance = 14.0f;
 	// Two fingers tapping the screen is the only gesture that reaches ui_cancel on iOS, and
