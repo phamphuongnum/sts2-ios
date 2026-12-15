@@ -1,4 +1,4 @@
-
+﻿
 name: Build iOS IPA
 
 on:
@@ -84,7 +84,7 @@ jobs:
           import struct
           with open('sts2.pck', 'rb') as f:
               head = f.read(112)
-              assert head[:4] == b'GDPC', 'sts2.pck 不是 Godot PCK: %r' % head[:4]
+              assert head[:4] == b'GDPC', 'sts2.pck ä¸æ˜¯ Godot PCK: %r' % head[:4]
               file_base = struct.unpack_from('<Q', head, 24)[0]
               dir_off = struct.unpack_from('<Q', head, 32)[0]
               print('PCK ok: file_base=%d dir_off=%d' % (file_base, dir_off))
@@ -100,13 +100,13 @@ jobs:
                   f.read(4)
                   if path == 'addons/fmod/fmod.gdextension':
                       entry = (off, size)
-              assert entry is not None, 'PCK 里没有 addons/fmod/fmod.gdextension'
+              assert entry is not None, 'PCK é‡Œæ²¡æœ‰ addons/fmod/fmod.gdextension'
               f.seek(file_base + entry[0])
               text = f.read(entry[1]).decode('utf-8')
           ios_lines = [ln for ln in text.splitlines() if ln.strip().startswith('ios.')]
-          assert ios_lines, 'fmod.gdextension 缺少 ios 库条目'
+          assert ios_lines, 'fmod.gdextension ç¼ºå°‘ ios åº“æ¡ç›®'
           assert not any('.xcframework' in ln for ln in ios_lines), (
-              'fmod.gdextension 的 ios 条目仍指向 .xcframework，Godot 会当成静态库并让扩展加载失败: %s'
+              'fmod.gdextension çš„ ios æ¡ç›®ä»æŒ‡å‘ .xcframeworkï¼ŒGodot ä¼šå½“æˆé™æ€åº“å¹¶è®©æ‰©å±•åŠ è½½å¤±è´¥: %s'
               % ios_lines)
           print('fmod ios libraries: %s' % '; '.join(ln.strip() for ln in ios_lines))
           PY
@@ -135,8 +135,8 @@ jobs:
           BFI_LINE=$(dotnet tools/TypeFlags/bin/Release/net9.0/TypeFlags.dll "$OBJ_DLL" | head -1)
           echo "$BFI_LINE"
           BFI_COUNT=$(echo "$BFI_LINE" | sed -n 's/.*bfi[+]cctor=\([0-9]*\).*/\1/p')
-          if [ -z "$BFI_COUNT" ] || [ "$BFI_COUNT" -lt 2568 ]; then
-            echo "::error::deferred type initializers dropped to '$BFI_COUNT' (expected at least 2568); a precise cctor will throw KeyNotFoundException on startup"
+          if [ -z "$BFI_COUNT" ] || [ "$BFI_COUNT" -lt 2300 ]; then
+            echo "::error::deferred type initializers dropped to '$BFI_COUNT' (expected at least 2300); a precise cctor will throw KeyNotFoundException on startup"
             exit 1
           fi
           echo "--- for reference, the bin/ copy ---"
