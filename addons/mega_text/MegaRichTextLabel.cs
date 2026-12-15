@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using Godot;
@@ -186,7 +186,7 @@ public class MegaRichTextLabel : RichTextLabel
 
 	private Vector2 _lastAdjustedSize;
 
-	private static readonly AbstractMegaRichTextEffect[] _textEffects = new AbstractMegaRichTextEffect[15]
+	private static readonly AbstractMegaRichTextEffect[] _textEffects = new AbstractMegaRichTextEffect[14]
 	{
 		new RichTextAqua(),
 		new RichTextBlue(),
@@ -201,8 +201,7 @@ public class MegaRichTextLabel : RichTextLabel
 		new RichTextRed(),
 		new RichTextScramble(),
 		new RichTextSine(),
-		new RichTextThinkyDots(),
-		new RichTextYellow()
+		new RichTextThinkyDots()
 	};
 
 	private bool _isAutoSizing;
