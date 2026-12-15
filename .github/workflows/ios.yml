@@ -1,15 +1,5 @@
-name: Build iOS IPA
 
-# 在 GitHub 的 macOS runner 上完成 NativeAOT 链接 + Xcode 打包，
-# 产出未签名 IPA（用 Sideloadly / AltStore / TrollStore 侧载到 iPhone/iPad）。
-#
-# 仓库根目录需要包含：
-#   sts2.csproj  sts2.sln  src/  addons/  RiderTestRunner/  libs/
-#   tools/BfiPatch/  tools/patch_pbxproj.py  bfi_types.txt  nuget.config  nuget_local/
-#   sts2.xcodeproj/  sts2/  PrivacyInfo.xcprivacy  sts2.pck
-#
-# sts2.pck 约 2.15 GB（2,149,457,068 字节），超过 GitHub 单文件 100 MB 与单资产 2 GiB 上限，
-# 所以 release 里放的是 deflate 过的 sts2.pck.zip（约 1.2 GB），下面 Fetch 步骤解开用。
+name: Build iOS IPA
 
 on:
   workflow_dispatch:
@@ -17,25 +7,18 @@ on:
       bundle_id:
         description: 'Bundle Identifier'
         required: false
-        default: 'com.placeholder.sts2'
-  push:
-    branches: [main, master]
-    paths-ignore:
-      - '**.md'
+        default: 'app.scarlet3615.kumquat5811'
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 90
 
     permissions:
       contents: write
 
     env:
-      BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'com.placeholder.sts2' }}
-      # 内容包跟游戏版本走；引擎 framework 刻意留在 v0.107.1 那一包（Godot 4.5.1 + MoltenVK
-      # 自那版起没变，换 tag 只是白白重传 400 MB）。代价是 v0.107.1-ios 这个 release 不能删，
-      # 删了整条 CI 会在 Fetch engine xcframeworks 那步 404。
+      BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'app.scarlet3615.kumquat5811' }}
       PCK_TAG: v0.113.1-ios
       PCK_ASSET: sts2.pck.zip
       FW_TAG: v0.107.1-ios
@@ -66,9 +49,6 @@ jobs:
             ls -lh sts2.pck
             exit 0
           fi
-          # The iOS pack is 2.15 GB, just past GitHub's 2 GiB per-asset cap, so the
-          # release carries it deflated. Godot's pack is highly compressible because
-          # the ASTC/ETC2 blocks and the font data dominate it.
           URL="https://github.com/${{ github.repository }}/releases/download/${PCK_TAG}/${PCK_ASSET}"
           echo "downloading $URL"
           curl -fL --retry 5 --retry-delay 5 --retry-all-errors \
@@ -93,6 +73,8 @@ jobs:
           rm -f "$FW_ASSET"
           test -f sts2.xcframework/Info.plist
           test -f MoltenVK.xcframework/Info.plist
+          find . -path "*fmod.ios.template_release.framework*/Info.plist" -exec \
+            /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.placeholder.sts2.framework.fmod-ios-template-release" {} \;
           echo "xcframeworks ready"
 
       - name: Verify PCK present
@@ -107,10 +89,6 @@ jobs:
               dir_off = struct.unpack_from('<Q', head, 32)[0]
               print('PCK ok: file_base=%d dir_off=%d' % (file_base, dir_off))
 
-              # Godot treats any .xcframework path as a static library, so an upstream
-              # fmod.gdextension would leave the extension unloaded at runtime and the
-              # game would start silent. The port ships .framework paths instead; fail
-              # here rather than discovering it on a device.
               f.seek(dir_off)
               count = struct.unpack('<I', f.read(4))[0]
               entry = None
@@ -151,18 +129,9 @@ jobs:
 
       - name: Verify BeforeFieldInit reached the ILC input
         run: |
-          # ILC compiles @(IntermediateAssembly) = obj/Release/ios-arm64/sts2.dll.
-          # If the BfiPatch target patched only bin/, this assembly stays unpatched and the
-          # AOT image crashes with KeyNotFoundException 'RELIC.ASTROLABE' at ModelDb.Init.
           OBJ_DLL=".godot/mono/temp/obj/Release/ios-arm64/sts2.dll"
           test -f "$OBJ_DLL" || { echo "::error::ILC input assembly not found at $OBJ_DLL"; exit 1; }
           dotnet tools/TypeFlags/bin/Release/net9.0/TypeFlags.dll "$OBJ_DLL" bfi_types.txt
-          # Roslyn emits a precise (non-beforefieldinit) type initializer whenever the
-          # decompiled source declares an explicit `static Foo()`. ModelDb.Init builds
-          # types in AllAbstractModelSubtypes order, so a precise cctor that reads a
-          # model which sits later in that array throws KeyNotFoundException on startup
-          # (v0.113.1 hit this with BlitzRunModel -> ENCHANTMENT.SHARP). Assert the list
-          # still covers every type whose cctor has to stay deferred.
           BFI_LINE=$(dotnet tools/TypeFlags/bin/Release/net9.0/TypeFlags.dll "$OBJ_DLL" | head -1)
           echo "$BFI_LINE"
           BFI_COUNT=$(echo "$BFI_LINE" | sed -n 's/.*bfi[+]cctor=\([0-9]*\).*/\1/p')
@@ -198,9 +167,6 @@ jobs:
       - name: Verify Swift is wired into the app target
         run: |
           set -euo pipefail
-          # ActivityKit 只有 Swift 接口，灵动岛桥必须真的编进 app；这几项任一缺失
-          # xcodebuild 要么报 "SWIFT_VERSION not set"，要么链接成强引用（旧系统起不来）。
-          # 每个源文件出现两次：PBXBuildFile 里的声明 + Sources 阶段的条目。
           test "$(grep -c 'SWIFT_VERSION = 5.0;' sts2.xcodeproj/project.pbxproj)" -ge 2
           test "$(grep -c 'disable-autolink-framework' sts2.xcodeproj/project.pbxproj)" -ge 2
           test "$(grep -c 'weak_framework ActivityKit' sts2.xcodeproj/project.pbxproj)" -ge 2
@@ -217,11 +183,6 @@ jobs:
           set -euo pipefail
           APP="build/sts2.xcarchive/Products/Applications/sts2.app"
           cp "$APP/sts2" "$RUNNER_TEMP/sts2.orig"
-          # A weak reference is not enough: the framework really is in Frameworks/,
-          # so dyld loads it and runs its static constructors before godot.log opens.
-          # Retargeting the path at a nonexistent name (still LC_LOAD_WEAK_DYLIB, same
-          # ordinal slot) makes dyld skip the image entirely; Godot then dlopen()s the
-          # real framework after logging is up.
           python3 tools/disable_dylib_path.py "$APP/sts2" "$APP/sts2.new" \
             fmod.ios.template_release \
             "@rpath/fmod-disabled.framework/fmod-disabled"
@@ -259,12 +220,6 @@ jobs:
           APP="build/sts2.xcarchive/Products/Applications/sts2.app"
           FMOD="$APP/Frameworks/fmod.ios.template_release.framework/fmod.ios.template_release"
           cp "$FMOD" "$RUNNER_TEMP/fmod.orig"
-          # Godot opens the framework with RTLD_NOW, so dyld resolves every bind
-          # eagerly. _load_all_fmod_plugins is defined nowhere, one miss kills the
-          # whole dlopen and the GDExtension never registers (no BGM, most SFX
-          # silent). N_WEAK_REF in the nlist does nothing here: dyld4 takes weak
-          # semantics from the bind opcode flags, not from n_desc. So flip the
-          # opcode immediate 0x40 -> 0x41 for all 30 flat-namespace binds.
           python3 tools/weaken_fmod_bind.py "$FMOD"
           python3 tools/weaken_fmod_bind.py --check "$FMOD"
           if cmp -s "$FMOD" "$RUNNER_TEMP/fmod.orig"; then
@@ -277,19 +232,11 @@ jobs:
         run: |
           set -euo pipefail
           APP="build/sts2.xcarchive/Products/Applications/sts2.app"
-          # ReleaseInfoManager looks for release_info.json next to the executable, which on iOS is
-          # sts2.app/release_info.json. Without it ReleaseInfo stays null, ModManager warns
-          # "Game doesn't have ReleaseInfo" and every mod is assumed compatible, and run metrics
-          # record the build id as NON-RELEASE-VERSION. The version is the release tag minus the
-          # -ios suffix; the tag is what the PCK was cut from.
           VERSION="${PCK_TAG%-ios}"
           DATE_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           python3 - "$APP/release_info.json" "$VERSION" "$DATE_UTC" "${{ github.sha }}" "${{ github.ref_name }}" <<'PY'
           import json, sys
           path, version, date, commit, branch = sys.argv[1:6]
-          # main_assembly_hash is what AssemblyHasher would compute over sts2.dll. Under NativeAOT
-          # the assembly has no on-disk Location, so the runtime reports 0; matching that keeps
-          # Sentry's build hash comparison from flagging every crash as a mismatched build.
           info = {
               "commit": commit,
               "version": version,
@@ -315,10 +262,6 @@ jobs:
         run: |
           set -euo pipefail
           APP="build/sts2.xcarchive/Products/Applications/sts2.app"
-          # The base game sts2.pck is a prebuilt release asset (~1.9 GB) that CI
-          # reuses verbatim, so the ported character ships as its own pack beside
-          # the executable. BakedContent.Mount() loads it before atlases and
-          # localization, and its loc tables merge into the base ones.
           test -f res/Watcher.pck
           cp res/Watcher.pck "$APP/Watcher.pck"
           ls -lh "$APP/Watcher.pck"
@@ -332,10 +275,6 @@ jobs:
           assert size > 1000000, 'Watcher.pck looks truncated: %d bytes' % size
           print('Watcher.pck ok: %d bytes' % size)
           PY
-          # The Regent card-art rework is the same deal: a Harmony DLL upstream, so the
-          # replacement portraits travel as their own pack and RegentCardArt.Mount()
-          # loads it. Only textures and their .import remaps are inside; the upstream
-          # pack's res://.godot caches are dropped at build time on purpose.
           test -f res/RegentArt.pck
           cp res/RegentArt.pck "$APP/RegentArt.pck"
           ls -lh "$APP/RegentArt.pck"
@@ -349,10 +288,6 @@ jobs:
           assert size > 1000000, 'RegentArt.pck looks truncated: %d bytes' % size
           print('RegentArt.pck ok: %d bytes' % size)
           PY
-          # The 娘化 set (RegentFemPortraits 1.0) is the second art pack, baked by
-          # tools/regent/build_regent_fem_art.py under its own res://RegentFemPortraits/
-          # namespace so both packs can sit in the bundle at once. user://regent_art.txt
-          # picks between them at startup; 'fem' is the default.
           test -f res/RegentFemArt.pck
           cp res/RegentFemArt.pck "$APP/RegentFemArt.pck"
           ls -lh "$APP/RegentFemArt.pck"
@@ -371,8 +306,6 @@ jobs:
         run: |
           set -euo pipefail
           APP="build/sts2.xcarchive/Products/Applications/sts2.app"
-          # 扩展是手工用 swiftc 组装的 .appex（见 tools/build_island_extension.py 顶部注释），
-          # 版本号从主 app 的 Info.plist 回填，所以两边永远一致。
           set -o pipefail
           mkdir -p build
           python3 tools/build_island_extension.py --app "$APP" 2>&1 | tee build/island-build.log
@@ -401,8 +334,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
-          # The job log needs a token to read, so the error goes out on two channels that do not:
-          # check-run annotations (public checks API) and a release asset.
           for log in build/archive.log build/island-build.log; do
             [ -f "$log" ] || continue
             echo "::error::$log is $(wc -c < "$log") bytes"
@@ -446,7 +377,6 @@ jobs:
           retention-days: 14
           compression-level: 0
 
-      # 直接把 IPA 挂到 Release：用户从 Release 页面点击就能下，不用等 artifact 回传。
       - name: Publish IPA to release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -466,9 +396,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          # docs/RELEASE_NOTES.md 里的 {{SIZE}} / {{SHA256}} / {{COMMIT}} 之类由这里回填，
-          # 这样 Release 页不会像 v13 那样还写着旧包的体积和哈希。同一个脚本顺手把
-          # INSTALL_IOS.md 里那套数字也改成本次实测值（含包内结构表）。
           python3 tools/refresh_release_notes.py \
             --ipa build/sts2-unsigned.ipa \
             --tag "${PCK_TAG}" \
@@ -479,7 +406,6 @@ jobs:
       - name: Verify the install doc matches this build
         run: |
           set -euo pipefail
-          # 上一步已经回填过，这里再读回来核对一遍：数字没跟上就红，别让文档继续漂。
           python3 tools/refresh_release_notes.py \
             --verify INSTALL_IOS.md \
             --ipa build/sts2-unsigned.ipa \
@@ -491,9 +417,6 @@ jobs:
       - name: Commit the refreshed docs back
         run: |
           set -euo pipefail
-          # 回填只改工作区，不推回仓库的话下次构建又得从旧数字开始漂。
-          # [skip ci] 防止这条 commit 再触发一轮构建（workflow 的 paths-ignore 只看 md，
-          # 而这里改的正是 md，双保险）。
           if git diff --quiet -- INSTALL_IOS.md docs/RELEASE_NOTES.md; then
             echo "docs already current, nothing to commit"
             exit 0
