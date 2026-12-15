@@ -585,10 +585,7 @@ public class NGame : Control
 			await GameStartup();
 			_gameStartupComplete.TrySetResult();
 		}
-		catch
-		{
-			_gameStartupComplete.TrySetResult();
-			TaskHelper.RunSafely(GameStartupError());
+		catch (System.Exception ex) { _gameStartupComplete.TrySetResult(); TaskHelper.RunSafely(GameStartupError(ex));
 			throw;
 		}
 	}
@@ -622,7 +619,7 @@ public class NGame : Control
 		Transition.Visible = false;
 	}
 
-	private async Task GameStartupError()
+	private async Task GameStartupError(System.Exception ex)
 	{
 		Log.Error("Encountered error on game startup! Attempting to show error dialog");
 		await TryErrorInit();
@@ -635,7 +632,7 @@ public class NGame : Control
 		else
 		{
 			NModalContainer.Instance.Add(nGenericPopup);
-			await nGenericPopup.WaitForConfirmation(new LocString("main_menu_ui", "STARTUP_ERROR.description"), new LocString("main_menu_ui", "STARTUP_ERROR.title"), null, new LocString("main_menu_ui", "QUIT"));
+			var t = nGenericPopup.WaitForConfirmation(new LocString("main_menu_ui", "STARTUP_ERROR.description"), new LocString("main_menu_ui", "STARTUP_ERROR.title"), null, new LocString("main_menu_ui", "QUIT")); string msg = ex.ToString(); if (msg.Length > 700) msg = msg.Substring(0, 700); nGenericPopup.GetNode<MegaCrit.Sts2.Core.Nodes.CommonUi.NVerticalPopup>("VerticalPopup").SetText("Startup Error", msg); await t;
 			GetTree().Quit();
 		}
 	}
@@ -1406,7 +1403,7 @@ public class NGame : Control
 			NModalContainer.Instance.Add(nGenericPopup);
 			LocString locString = new LocString("main_menu_ui", "STEAM_INIT_ERROR.description");
 			locString.Add("details", SteamInitializer.InitErrorMessage ?? "<null>");
-			await nGenericPopup.WaitForConfirmation(locString, new LocString("main_menu_ui", "STEAM_INIT_ERROR.title"), null, new LocString("main_menu_ui", "QUIT"));
+			var t = nGenericPopup.WaitForConfirmation(locString, new LocString("main_menu_ui", "STEAM_INIT_ERROR.title"), null, new LocString("main_menu_ui", "QUIT")); string msg = ex.ToString(); if (msg.Length > 700) msg = msg.Substring(0, 700); nGenericPopup.GetNode<MegaCrit.Sts2.Core.Nodes.CommonUi.NVerticalPopup>("VerticalPopup").SetText("Startup Error", msg); await t;
 			GetTree().Quit();
 		}
 		else
