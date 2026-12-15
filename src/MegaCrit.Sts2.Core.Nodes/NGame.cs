@@ -1403,7 +1403,7 @@ public class NGame : Control
 			NModalContainer.Instance.Add(nGenericPopup);
 			LocString locString = new LocString("main_menu_ui", "STEAM_INIT_ERROR.description");
 			locString.Add("details", SteamInitializer.InitErrorMessage ?? "<null>");
-			var t = nGenericPopup.WaitForConfirmation(locString, new LocString("main_menu_ui", "STEAM_INIT_ERROR.title"), null, new LocString("main_menu_ui", "QUIT")); string msg = ex.ToString(); if (msg.Length > 700) msg = msg.Substring(0, 700); nGenericPopup.GetNode<MegaCrit.Sts2.Core.Nodes.CommonUi.NVerticalPopup>("VerticalPopup").SetText("Startup Error", msg); await t;
+			await nGenericPopup.WaitForConfirmation(locString, new LocString("main_menu_ui", "STEAM_INIT_ERROR.title"), null, new LocString("main_menu_ui", "QUIT"));
 			GetTree().Quit();
 		}
 		else
