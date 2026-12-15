@@ -57,6 +57,23 @@ namespace MegaCrit.Sts2.Core.Nodes;
 [ScriptPath("res://src/Core/Nodes/NGame.cs")]
 public class NGame : Control
 {
+	private Label? _startupDebugLabel;
+
+	private void WriteStartupTrace(string msg)
+	{
+		if (_startupDebugLabel != null)
+		{
+			_startupDebugLabel.Text = msg;
+		}
+		try
+		{
+			System.IO.File.AppendAllText(
+				System.IO.Path.Combine(OS.GetUserDataDir(), "startup_trace.txt"),
+				DateTime.Now.ToString("HH:mm:ss.fff") + " - " + msg + "\n"
+			);
+		}
+		catch { }
+	}
 	/// <summary>
 	/// Signal used to force other Scenes to refresh their UI when the
 	/// application Window is updated via updated Settings or ctrl-F or something.
@@ -585,6 +602,14 @@ public class NGame : Control
 		Instance = this;
 		try
 		{
+			System.IO.File.WriteAllText(
+				System.IO.Path.Combine(OS.GetUserDataDir(), "startup_trace.txt"),
+				DateTime.Now.ToString("HH:mm:ss.fff") + " - 0. _EnterTree start\n"
+			);
+		}
+		catch { }
+		try
+		{
 			MegaCrit.Sts2.Core.Audio.AudioExtensionProbe.RunOnce();
 		}
 		catch (Exception ex)
@@ -710,13 +735,8 @@ public class NGame : Control
 		}
 		catch (Exception ex)
 		{
+			WriteStartupTrace("CRASH: " + ex);
 			_gameStartupComplete.TrySetResult();
-			Label startupDebugLabel = GetNodeOrNull<Label>("StartupDebugLabel");
-			if (startupDebugLabel != null)
-			{
-				startupDebugLabel.Text = "CRASH: " + ex.GetType().Name + ": " + ex.Message;
-				startupDebugLabel.Visible = true;
-			}
 			TaskHelper.RunSafely(GameStartupError());
 			throw;
 		}
@@ -777,25 +797,20 @@ public class NGame : Control
 	/// </summary>
 	private async Task GameStartup()
 	{
-		Label startupDebugLabel = new Label
-		{
-			Name = "StartupDebugLabel",
-			Text = "Step 1: ExecuteVeryEarly",
-			Position = new Vector2(40, 40),
-			ZIndex = 1000
-		};
-		startupDebugLabel.AddThemeColorOverride("font_color", Colors.Yellow);
-		startupDebugLabel.AddThemeFontSizeOverride("font_size", 28);
-		AddChild(startupDebugLabel);
-
+		CanvasLayer debugLayer = new CanvasLayer { Name = "StartupDebugLayer", Layer = 128 };
+		_startupDebugLabel = new Label { Name = "StartupDebugLabel", Position = new Vector2(40, 40) };
+		_startupDebugLabel.AddThemeColorOverride("font_color", Colors.Yellow);
+		_startupDebugLabel.AddThemeFontSizeOverride("font_size", 28);
+		AddChild(debugLayer);
+		debugLayer.AddChild(_startupDebugLabel);
+		WriteStartupTrace("Step 1: ExecuteVeryEarly");
 		Log.Info($"[Startup] cmdline='{string.Join(" ", OS.GetCmdlineArgs())}' perf={Perf.Enabled} release={IsReleaseGame()}");
-		startupDebugLabel.Text = "Step 1: ExecuteVeryEarly";
 		await OneTimeInitialization.ExecuteVeryEarly();
 		Perf.Mark("very early");
 		Node child = NDevConsole.Create();
 		this.AddChildSafely(child);
 		this.MoveChildSafely(child, GetChildCount() - 1);
-		startupDebugLabel.Text = "Step 2: GdModHost & Migrator";
+		WriteStartupTrace("Step 2: GdModHost & Migrator");
 		try
 		{
 			GdModHost.Install(this);
@@ -810,7 +825,7 @@ public class NGame : Control
 		ProfileAccountScopeMigrator.ArchiveLegacyData();
 		Task cloudSavesTask = DoCloudSync();
 		Perf.Mark("user data migrations");
-		startupDebugLabel.Text = "Step 3: InitPools & ExecuteEssential";
+		WriteStartupTrace("Step 3: InitPools & ExecuteEssential");
 		InitPools();
 		OneTimeInitialization.ExecuteEssential();
 		Perf.Mark("essential init");
@@ -826,7 +841,7 @@ public class NGame : Control
 		AudioManager.SetBgmVol(SaveManager.Instance.SettingsSave.VolumeBgm);
 		DebugAudio.SetMasterAudioVolume(SaveManager.Instance.SettingsSave.VolumeMaster);
 		DebugAudio.SetSfxAudioVolume(SaveManager.Instance.SettingsSave.VolumeSfx);
-		startupDebugLabel.Text = "Step 4: Platform & Saves";
+		WriteStartupTrace("Step 4: Platform & Saves");
 		try
 		{
 			LeaderboardManager.Initialize();
@@ -864,6 +879,7 @@ public class NGame : Control
 		}
 		else if (!IsReleaseGame() && CommandLineHelper.HasArg("autoslay"))
 		{
+			WriteStartupTrace("Step 5: LaunchMainMenu");
 			await LaunchMainMenu(skipLogo: true);
 			string seed = CommandLineHelper.GetValue("seed") ?? SeedHelper.GetRandomSeed();
 			string value = CommandLineHelper.GetValue("mode");
@@ -883,11 +899,8 @@ public class NGame : Control
 			{
 				skipLogo = true;
 			}
-			startupDebugLabel.Text = "Step 5: LaunchMainMenu";
+			WriteStartupTrace("Step 5: LaunchMainMenu");
 			await LaunchMainMenu(skipLogo);
-			startupDebugLabel.Text = "Step 6: MainMenu Ready";
-			await ToSignal(GetTree().CreateTimer(3.0), SceneTreeTimer.SignalName.Timeout);
-			startupDebugLabel.Visible = false;
 			CheckShowSaveFileError(progressReadResult, prefsReadResult, OneTimeInitialization.SettingsReadResult);
 			CheckShowLocalizationOverrideErrors();
 			CheckShowModdedSaveFilePopup();
@@ -1261,6 +1274,7 @@ public class NGame : Control
 		NLogoAnimation logoAnimation = null;
 		if (skipLogo)
 		{
+			WriteStartupTrace("Step 5.1: LoadMainMenuEssentials");
 			await PreloadManager.LoadMainMenuEssentials();
 		}
 		else
@@ -1268,6 +1282,7 @@ public class NGame : Control
 			await PreloadManager.LoadLogoAnimation();
 			logoAnimation = NLogoAnimation.Create();
 			RootSceneContainer.SetCurrentScene(logoAnimation);
+			WriteStartupTrace("Step 5.1: LoadMainMenuEssentials");
 			await PreloadManager.LoadMainMenuEssentials();
 		}
 		if (logoAnimation != null)
@@ -1277,7 +1292,13 @@ public class NGame : Control
 			await logoAnimation.PlayAnimation(_logoCancelToken.Token);
 			await Transition.FadeOut();
 		}
+		WriteStartupTrace("Step 5.2: LoadMainMenu scene");
 		await LoadMainMenu();
+		WriteStartupTrace("Step 5.3: MainMenu scene set");
+		if (OS.HasFeature("ios") || OS.GetName() == "iOS")
+		{
+			Transition.Visible = false;
+		}
 		Perf.Mark("main menu scene");
 		Log.Info($"[Startup] Time to main menu: {Time.GetTicksMsec():N0}ms");
 		Perf.StartFrameWatch();
