@@ -14,7 +14,7 @@ internal static class Main
 	{
 		try
 		{
-			string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+			string docs = System.Environment.GetFolderPath(System.Environment.SpecialFolder.MyDocuments);
 			if (!string.IsNullOrEmpty(docs))
 			{
 				File.AppendAllText(Path.Combine(docs, "csharp_init.txt"),
