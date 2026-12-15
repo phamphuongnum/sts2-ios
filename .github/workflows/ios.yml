@@ -49,7 +49,7 @@ jobs:
             ls -lh sts2.pck
             exit 0
           fi
-          URL="https://github.com/HDZ123321/sts2-ios/releases/download/${PCK_TAG}/${PCK_ASSET}"
+          URL="https://github.com/${{ github.repository }}/releases/download/${PCK_TAG}/${PCK_ASSET}"
           echo "downloading $URL"
           curl -fL --retry 5 --retry-delay 5 --retry-all-errors \
                -o "$PCK_ASSET" "$URL"
