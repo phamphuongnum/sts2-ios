@@ -5,16 +5,16 @@
 | 项目 | 值 |
 |---|---|
 | 文件名 | `sts2-unsigned.ipa` |
-| 大小 |    502,010,969 字节（约 479 MiB） |
-| SHA256 | `2a1d43ba7f29d817097719489cd2ac0a5591d5a93a4aa64d4fe96eaa05e6b72c` |
-| MD5 | `53e24d0ea8e02abfbe847d628dc65c10` |
+| 大小 |    1,469,641,727 字节（约 1402 MiB） |
+| SHA256 | `ff50e45b4a917060d6628e4bcac9586e36d38605c4dd58ed72cb80309d31b176` |
+| MD5 | `d6ce2b3b74e0716b3dad5e91205b8ef3` |
 | Bundle ID | `com.placeholder.sts2` |
 | 最低系统 | iOS 14.0（灵动岛要 16.1+） |
 | 架构 | arm64（真机，模拟器不支持） |
 | 签名 | **未签名**，需要自己签 |
 | 游戏版本 | 0.113.1 |
-| 源码 commit | `ac365070e115a399e285df729ecdd7034cf3adee` |
-| 构建 | GitHub Actions run `49479863282`（macos-15） |
+| 源码 commit | `27b214eb5d8d110c494921495a2a2c49e4c234c5` |
+| 构建 | GitHub Actions run `49484482178`（macos-15） |
 | 下载 | https://github.com/HDZ123321/sts2-ios/releases/download/v0.113.1-ios/sts2-unsigned.ipa |
 
 > 上面这几行与 release `v0.113.1-ios` 的资产逐字节一致；CI 每次构建后会跑
@@ -32,7 +32,7 @@ Payload/sts2.app/Frameworks/fmod.ios.template_release.framework/
   fmod.ios.template_release                               4,287,144   fmod-godot（音频引擎）
 Payload/sts2.app/PlugIns/Sts2Island.appex/Sts2Island              0   灵动岛 Live Activity 扩展
 Payload/sts2.app/PlugIns/Sts2Island.appex/Info.plist              0   com.placeholder.sts2.island
-Payload/sts2.app/sts2.pck                               861,995,020   全部游戏资源（含 13 个 FMOD bank）
+Payload/sts2.app/sts2.pck                               2,149,457,068   全部游戏资源（含 13 个 FMOD bank）
 Payload/sts2.app/Watcher.pck                             18,610,100   Watcher 角色资源
 Payload/sts2.app/RegentArt.pck                           34,585,560   Regent 动漫立绘
 Payload/sts2.app/RegentFemArt.pck                        62,555,600   Regent 女性立绘
