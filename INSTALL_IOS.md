@@ -5,16 +5,16 @@
 | 项目 | 值 |
 |---|---|
 | 文件名 | `sts2-unsigned.ipa` |
-| 大小 |    501,928,773 字节（约 479 MiB） |
-| SHA256 | `20bd335e9fa9fcbdbfd22a267724fa75bf623d9c3e13cc67c2b1e01f25096c8e` |
-| MD5 | `f449146cf42190c319e64db2bc9ff75d` |
+| 大小 |    501,932,373 字节（约 479 MiB） |
+| SHA256 | `29bab743d44676af564eed12f56dd0deabed1c1c0248bbe495d318b3f6288f4e` |
+| MD5 | `8ca1706a3de28582bae69a9aef5867f8` |
 | Bundle ID | `com.placeholder.sts2` |
 | 最低系统 | iOS 14.0（灵动岛要 16.1+） |
 | 架构 | arm64（真机，模拟器不支持） |
 | 签名 | **未签名**，需要自己签 |
 | 游戏版本 | 0.113.1 |
-| 源码 commit | `981de69bca55890563b22349c72602b18ce3dc4b` |
-| 构建 | GitHub Actions run `49441171287`（macos-15） |
+| 源码 commit | `ccb29ce39aca98f6e56d7a9f361aa4c1f7016b50` |
+| 构建 | GitHub Actions run `49455486653`（macos-15） |
 | 下载 | https://github.com/HDZ123321/sts2-ios/releases/download/v0.113.1-ios/sts2-unsigned.ipa |
 
 > 上面这几行与 release `v0.113.1-ios` 的资产逐字节一致；CI 每次构建后会跑
@@ -24,7 +24,7 @@
 
 ```
 Payload/sts2.app/sts2                                    61,308,328   主程序（libgodot 链接产物）
-Payload/sts2.app/Frameworks/sts2.dylib                  242,552,584   NativeAOT 产物（游戏逻辑）
+Payload/sts2.app/Frameworks/sts2.dylib                  242,552,672   NativeAOT 产物（游戏逻辑）
 Payload/sts2.app/Frameworks/libswift_Concurrency.dylib    7,741,808   Swift 并发运行时（back-deploy）
 Payload/sts2.app/Frameworks/libspine_godot.ios.template_release.framework/
   libspine_godot.ios.template_release                     1,273,248   spine-godot（骨骼动画）
