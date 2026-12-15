@@ -5,15 +5,15 @@
 | Item | Value |
 |---|---|
 | File | `sts2-unsigned.ipa` |
-| Size | 501,938,699 bytes (~479 MiB) |
-| SHA256 | `4e8f9e10bfc13a9d7268a188f5b21b879792e13ec521390bef929ac2836ea7b7` |
-| MD5 | `6680cea4258ae657bb22153a1c1748bd` |
+| Size | 1,285,181,294 bytes (~1226 MiB) |
+| SHA256 | `6cc1e40b65796c38b090d1d7b7e9f595456bf087f31ebc15d0ca8a3c79e80a6c` |
+| MD5 | `b4b649a4d57521220659b5b87c61cff7` |
 | Bundle ID | `app.scarlet3615.kumquat5811` |
 | Min iOS | iOS 14.0+ (arm64 devices only, no simulator) |
 | Signing | **Unsigned** — must be signed before installing |
 | Game Version | 0.113.1 |
-| Source commit | `010f9d5c1cb0506afc27bffbeb03690adc3f148b` |
-| Build | GitHub Actions run `49475945378` (macos-15) |
+| Source commit | `4ed153210be74bd95ae74a4e048f4ee5a3c22e1c` |
+| Build | GitHub Actions run `49497329646` (macos-15) |
 | Download | https://github.com/phamphuongnum/sts2-ios/releases/download/v0.113.1-ios/sts2-unsigned.ipa |
 
 > Values above are automatically synced and verified by `tools/refresh_release_notes.py --verify INSTALL_IOS.md` on every CI build.
@@ -21,14 +21,14 @@
 ## Bundle Structure
 
 ```
-Payload/sts2.app/sts2                                    61,308,328   Main binary (Godot 4.5.1 Mono)
+Payload/sts2.app/sts2                                    61,473,048   Main binary (Godot 4.5.1 Mono)
 Payload/sts2.app/Frameworks/sts2.dylib                  242,557,872   NativeAOT game logic
 Payload/sts2.app/Frameworks/libswift_Concurrency.dylib    7,741,808   Swift concurrency runtime
 Payload/sts2.app/Frameworks/libspine_godot.ios.template_release.framework/
   libspine_godot.ios.template_release                     1,273,248   Spine 4.2 GDExtension
 Payload/sts2.app/Frameworks/fmod.ios.template_release.framework/
   fmod.ios.template_release                               4,287,144   FMOD GDExtension
-Payload/sts2.app/sts2.pck                               861,995,020   Game resources
+Payload/sts2.app/sts2.pck                               1,482,432,656   Game resources
 Payload/sts2.app/Watcher.pck                             18,610,100   Watcher content pack
 Payload/sts2.app/RegentArt.pck                           34,585,560   Regent art pack
 Payload/sts2.app/RegentFemArt.pck                        62,555,600   Regent alternate art pack
