@@ -82,7 +82,7 @@ public static class SentryService
 	/// </summary>
 	public static void Initialize()
 	{
-		bool flag = OS.HasFeature("editor");
+		if (Godot.OS.HasFeature("mobile")) return; bool flag = OS.HasFeature("editor");
 		_isHeadless = DisplayServer.GetName().Equals("headless", StringComparison.OrdinalIgnoreCase);
 		bool isForcedOn = CommandLineHelper.HasArg("force-sentry");
 		if (flag && !_isHeadless && !isForcedOn)

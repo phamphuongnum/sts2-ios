@@ -145,6 +145,6 @@ public class NullPlatformUtilStrategy : IPlatformUtilStrategy
 
 	public SupportedWindowMode GetSupportedWindowMode()
 	{
-		return SupportedWindowMode.Any;
+		if (Godot.OS.HasFeature("mobile")) return SupportedWindowMode.FullscreenOnly; return SupportedWindowMode.Any;
 	}
 }
