@@ -1,26 +1,14 @@
 #!/usr/bin/env python3
-"""把 docs/RELEASE_NOTES.md 里的 {{...}} 按这一次构建的实际产物回填，然后推到 Release 正文。
+"""Render docs/RELEASE_NOTES.md with build artifact metrics and sync INSTALL_IOS.md.
 
-为什么要有这个脚本：Release 页上的体积、哈希、commit、run 号每次构建都会变，手工改必然
-漂移（v13 那一版就还写着 1,163,703,233 字节的旧包）。CI 在 IPA 落地之后跑一次这里，网页
-上的说明就永远和下面的 ipa 是同一份东西。
-
-INSTALL_IOS.md 里的那套数字同理，所以这个脚本同时负责它：
-
-    # 回填（默认就会写 INSTALL_IOS.md，不想动它加 --no-install）
-    python3 tools/refresh_release_notes.py --ipa build/sts2-unsigned.ipa \
-        --tag v0.113.1-ios --repo HDZ123321/sts2-ios --run 123456789 --sha <commit>
-
-    # 只核对不改：数字与 ipa 不一致时 exit 1，CI 用它当门禁
-    python3 tools/refresh_release_notes.py --verify INSTALL_IOS.md \
-        --ipa build/sts2-unsigned.ipa --tag v0.113.1-ios --repo HDZ123321/sts2-ios
-
-用法：
+Usage:
     GH_TOKEN=xxx python3 tools/refresh_release_notes.py \
-        --ipa build/sts2-unsigned.ipa --tag v0.107.1-ios --repo HDZ123321/sts2-ios \
+        --ipa build/sts2-unsigned.ipa --tag v0.113.1-ios --repo phamphuongnum/sts2-ios \
         --run 123456789 --sha <commit>
 
-不给 --token 时只渲染到 stdout / --out，不发请求，方便本地试。
+    # Verify mode (CI gate; exits 1 if INSTALL_IOS.md is stale):
+    python3 tools/refresh_release_notes.py --verify INSTALL_IOS.md \
+        --ipa build/sts2-unsigned.ipa --tag v0.113.1-ios --repo phamphuongnum/sts2-ios
 """
 
 from __future__ import annotations
@@ -40,7 +28,7 @@ from pathlib import Path
 API = "https://api.github.com"
 
 
-def die(message: str) -> "NoReturn":  # noqa: F821 - 只在运行期用
+def die(message: str) -> "NoReturn":  # noqa: F821
     sys.stderr.write("refresh_release_notes: " + message + "\n")
     raise SystemExit(1)
 
@@ -54,7 +42,7 @@ def digest(path: Path, algorithm: str) -> str:
 
 
 def member_sizes(ipa: Path) -> dict[str, int]:
-    """包内几个大件的实际字节数，用来回填结构表。"""
+    """Return uncompressed sizes of key files inside the IPA."""
     wanted = {
         "sts2": "Payload/sts2.app/sts2",
         "dylib": "Payload/sts2.app/Frameworks/sts2.dylib",
@@ -84,14 +72,12 @@ def member_sizes(ipa: Path) -> dict[str, int]:
     return sizes
 
 
-# INSTALL_IOS.md 里那些「会随构建变」的位置。每条是 (正则, values 里的 key)，
-# 正则的第 2 组是数字本体，改写时只换这一组，其余排版原样保留。
 INSTALL_HEADER = [
-    (r"^(\|\s*大小\s*\|\s*)([^|\n]+?)(\s*\|\s*)$", "SIZE"),
+    (r"^(\|\s*Size\s*\|\s*)([^|\n]+?)(\s*\|\s*)$", "SIZE"),
     (r"^(\|\s*SHA256\s*\|\s*`)([0-9a-fA-F]{64})(`\s*\|\s*)$", "SHA256"),
     (r"^(\|\s*MD5\s*\|\s*`)([0-9a-fA-F]{32})(`\s*\|\s*)$", "MD5"),
-    (r"^(\|\s*源码 commit\s*\|\s*`)([0-9a-fA-F]{7,40})(`\s*\|\s*)$", "COMMIT"),
-    (r"^(\|\s*构建\s*\|[^`\n]*`)(\d+)(`[^|\n]*\|\s*)$", "RUN"),
+    (r"^(\|\s*Source commit\s*\|\s*`)([0-9a-fA-F]{7,40})(`\s*\|\s*)$", "COMMIT"),
+    (r"^(\|\s*Build\s*\|[^`\n]*`)(\d+)(`[^|\n]*\|\s*)$", "RUN"),
 ]
 
 INSTALL_STRUCT = [
@@ -112,11 +98,7 @@ INSTALL_STRUCT = [
 
 
 def rewrite_install(text: str, values: dict[str, str]) -> tuple[str, list[str]]:
-    """把 INSTALL_IOS.md 的数字改成这一次构建的实测值。
-
-    返回 (新文本, 改动列表)。只替换 values 里有供给的 key，缺的保持原样并在改动列表里
-    标成 skipped，这样没打进包的成员不会把文档写成 0。
-    """
+    """Update dynamic metrics in INSTALL_IOS.md from build values."""
     changes: list[str] = []
 
     def apply(pattern: str, key: str, body: str) -> str:
@@ -129,7 +111,6 @@ def rewrite_install(text: str, values: dict[str, str]) -> tuple[str, list[str]]:
             old = match.group(2)
             if old != new:
                 changes.append("%s: %s -> %s" % (key, old, new))
-            # 结构表是等宽对齐的，数字变短时左侧补空格，别把注释列推歪。
             padded = new.rjust(len(old)) if len(new) < len(old) else new
             return match.group(1) + padded + match.group(3)
 
@@ -141,7 +122,7 @@ def rewrite_install(text: str, values: dict[str, str]) -> tuple[str, list[str]]:
 
 
 def verify_install(text: str, values: dict[str, str]) -> list[str]:
-    """只核对：返回与 values 不一致的位置，空列表表示全对。"""
+    """Verify INSTALL_IOS.md values match the built IPA."""
     bad: list[str] = []
 
     def check(pattern: str, key: str) -> None:
@@ -190,8 +171,6 @@ def call(url: str, token: str, method: str = "GET", payload: dict | None = None)
 
 
 def patch_release(repo: str, tag: str, token: str, body: str) -> None:
-    # PATCH /releases/tags/<tag> 不存在（那个路由只支持 GET，会直接 404），
-    # 必须先按 tag 查出 id，再 PATCH /releases/<id>。gh release edit 也是这么走的。
     release = call("%s/repos/%s/releases/tags/%s" % (API, repo, tag), token)
     release_id = release.get("id")
     if not release_id:
@@ -202,19 +181,19 @@ def patch_release(repo: str, tag: str, token: str, body: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--ipa", required=True, help="这一次构建出来的 ipa")
+    parser.add_argument("--ipa", required=True, help="Path to the built IPA")
     parser.add_argument("--template", default="docs/RELEASE_NOTES.md")
     parser.add_argument("--tag", required=True)
     parser.add_argument("--repo", required=True, help="owner/name")
-    parser.add_argument("--run", default="", help="GitHub Actions run id")
-    parser.add_argument("--sha", default="", help="构建用的 commit")
+    parser.add_argument("--run", default="", help="GitHub Actions run ID")
+    parser.add_argument("--sha", default="", help="Git commit SHA")
     parser.add_argument("--token", default=os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "")
-    parser.add_argument("--out", default="", help="渲染结果写到这个路径（不发请求）")
+    parser.add_argument("--out", default="", help="Write rendered markdown to file instead of patching release")
     parser.add_argument("--install", default="INSTALL_IOS.md",
-                        help="INSTALL_IOS.md 路径，随构建回填；给空串或配 --no-install 就不碰")
-    parser.add_argument("--no-install", action="store_true", help="不回填 INSTALL_IOS.md")
+                        help="Path to INSTALL_IOS.md to sync")
+    parser.add_argument("--no-install", action="store_true", help="Do not update INSTALL_IOS.md")
     parser.add_argument("--verify", default="", metavar="INSTALL_PATH",
-                        help="只核对 INSTALL_IOS.md，不一致就 exit 1（CI 门禁用）")
+                        help="Verify INSTALL_IOS.md matches the IPA (CI gate)")
     args = parser.parse_args()
 
     ipa = Path(args.ipa)
@@ -224,7 +203,7 @@ def main() -> int:
     sizes = member_sizes(ipa)
     total = ipa.stat().st_size
     values = {
-        "SIZE": "{:,} 字节（约 {:.0f} MiB）".format(total, total / 1048576),
+        "SIZE": "{:,} bytes (~{:.0f} MiB)".format(total, total / 1048576),
         "MD5": digest(ipa, "md5"),
         "SHA256": digest(ipa, "sha256"),
         "COMMIT": args.sha or "(unknown)",
@@ -245,13 +224,11 @@ def main() -> int:
         "SIZE_PLIST": "{:,}".format(sizes.get("plist", 0)),
     }
 
-    # 核对模式：只读 INSTALL_IOS.md，把不一致的条目全列出来再 exit 1。
     if args.verify:
         target = Path(args.verify)
         if not target.is_file():
             die("install doc not found: %s" % target)
         text = io.open(target, encoding="utf-8").read()
-        # 没给 --sha / --run 时不要把 (unknown) 当成期望值，否则本地试跑必然报假 stale。
         expected = dict(values)
         if not args.sha:
             expected.pop("COMMIT", None)
