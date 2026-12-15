@@ -56,7 +56,7 @@ public static class OneTimeInitialization
 		{
 			SettingsReadResult = SaveManager.Instance.InitSettingsData();
 		}
-		await ModManager.Initialize(new ModManagerFileIo(), SaveManager.Instance.SettingsSave.ModSettings, ReleaseInfoManager.Instance.SemVer);
+		try { await ModManager.Initialize(new ModManagerFileIo(), SaveManager.Instance.SettingsSave.ModSettings, ReleaseInfoManager.Instance.SemVer); } catch (System.Exception ex) { Log.Warn("ModManager skipped: " + ex.Message); }
 		UserDataPathProvider.IsRunningModded = ModManager.IsRunningModded();
 		SentryService.DisableSentryIfModded();
 	}
@@ -101,7 +101,7 @@ public static class OneTimeInitialization
 		if (!OS.HasFeature("editor"))
 		{
 			ModelDb.Preload();
-			PrewarmJit();
+			if (!Godot.OS.HasFeature("mobile")) PrewarmJit();
 			ConditionalFormatter conditionalFormatter = new ConditionalFormatter();
 		}
 	}

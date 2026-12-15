@@ -670,8 +670,8 @@ public class NGame : Control
 		AudioManager.SetBgmVol(SaveManager.Instance.SettingsSave.VolumeBgm);
 		DebugAudio.SetMasterAudioVolume(SaveManager.Instance.SettingsSave.VolumeMaster);
 		DebugAudio.SetSfxAudioVolume(SaveManager.Instance.SettingsSave.VolumeSfx);
-		LeaderboardManager.Initialize();
-		SteamStatsManager.Initialize();
+		if (!Godot.OS.HasFeature("mobile")) LeaderboardManager.Initialize();
+		if (!Godot.OS.HasFeature("mobile")) SteamStatsManager.Initialize();
 		TimeoutOverlay.Relocalize();
 		while (!cloudSavesTask.IsCompleted)
 		{
