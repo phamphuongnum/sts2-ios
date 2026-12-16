@@ -49,7 +49,7 @@ jobs:
             find . -path "*fmod.ios.template_release.framework*/Info.plist" -exec /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.placeholder.sts2.framework.fmod-ios-template-release" {} \;
           if curl -fsSL -o spine-godot-ios.zip "https://github.com/${{ github.repository }}/releases/download/spine-godot-ios/spine-godot-ios.zip"; then
             mkdir -p /tmp/spine-patched && unzip -q spine-godot-ios.zip -d /tmp/spine-patched && rm -f spine-godot-ios.zip
-            find . -maxdepth 4 -type d -name "libspine_godot.ios.template_release.framework" | while read -r dst; do
+            find . -type d -name "libspine_godot.ios.template_release.framework" | while read -r dst; do
               echo "Replacing $dst with patched no-gpu-readback Spine framework"
               rm -rf "$dst" && cp -R /tmp/spine-patched/libspine_godot.ios.template_release.framework "$dst"
             done
