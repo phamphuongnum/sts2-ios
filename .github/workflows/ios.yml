@@ -43,7 +43,7 @@ jobs:
             rm -f "$PCK_ASSET"
           fi
           if [ ! -d sts2.xcframework ] || [ ! -d MoltenVK.xcframework ]; then
-            curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$FW_ASSET" "https://github.com/${{ github.repository }}/releases/download/${FW_TAG}/${FW_ASSET}"
+            curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$FW_ASSET" "https://github.com/HDZ123321/sts2-ios/releases/download/${FW_TAG}/${FW_ASSET}"
             unzip -q "$FW_ASSET" -d .
             rm -f "$FW_ASSET"
             find . -path "*fmod.ios.template_release.framework*/Info.plist" -exec /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.placeholder.sts2.framework.fmod-ios-template-release" {} \;
