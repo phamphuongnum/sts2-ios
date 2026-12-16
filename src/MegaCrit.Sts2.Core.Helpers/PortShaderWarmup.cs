@@ -9,8 +9,8 @@ namespace MegaCrit.Sts2.Core.Helpers;
 
 public static class PortShaderWarmup
 {
-    private const int WarmupVersion = 6;
-    private const int BatchSize = 8;
+    private const int WarmupVersion = 7;
+    private const int BatchSize = 6;
     private const int YieldEvery = 4;
     private static bool _started;
 
@@ -63,17 +63,32 @@ public static class PortShaderWarmup
                 return;
             }
 
-            var vp = new SubViewport
+            // Render directly on tree.Root (behind UI) so Metal/MoltenVK compiles PSOs
+            // against the exact swapchain/render-target format of the main window.
+            var host = new Node2D
             {
-                Size = new Vector2I(64, 64),
-                RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
-                TransparentBg = true
+                Position = new Vector2(4f, 4f),
+                Modulate = new Color(1f, 1f, 1f, 0.01f),
+                ZIndex = -4096
             };
-            tree.Root.AddChild(vp);
+            tree.Root.AddChild(host);
+            tree.Root.MoveChild(host, 0);
 
-            var img = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
-            img.SetPixel(0, 0, Colors.White);
+            var img = Image.CreateEmpty(2, 2, false, Image.Format.Rgba8);
+            img.Fill(Colors.White);
             var tex = ImageTexture.CreateFromImage(img);
+
+            // Also warm up standard CanvasItemMaterial blend modes across Sprite2D/Line2D/Polygon2D
+            var blendModes = new[]
+            {
+                CanvasItemMaterial.BlendModeEnum.Mix,
+                CanvasItemMaterial.BlendModeEnum.Add,
+                CanvasItemMaterial.BlendModeEnum.Sub,
+                CanvasItemMaterial.BlendModeEnum.Mul,
+                CanvasItemMaterial.BlendModeEnum.PremultAlpha
+            };
+            foreach (var bm in blendModes)
+                materials.Add(new CanvasItemMaterial { BlendMode = bm });
 
             for (int i = 0; i < materials.Count; i += BatchSize)
             {
@@ -83,11 +98,47 @@ public static class PortShaderWarmup
                 {
                     try
                     {
-                        Node n = materials[j] is ParticleProcessMaterial pm
-                            ? new GpuParticles2D { ProcessMaterial = pm, Amount = 1, Emitting = true, OneShot = false, Texture = tex }
-                            : new Sprite2D { Texture = tex, Material = materials[j] };
-                        vp.AddChild(n);
-                        batch.Add(n);
+                        var mat = materials[j];
+                        if (mat is ParticleProcessMaterial pm)
+                        {
+                            var gpu = new GpuParticles2D
+                            {
+                                ProcessMaterial = pm,
+                                Amount = 1,
+                                Emitting = true,
+                                OneShot = false,
+                                Texture = tex,
+                                VisibilityRect = new Rect2(-32, -32, 64, 64)
+                            };
+                            host.AddChild(gpu);
+                            batch.Add(gpu);
+                        }
+                        else
+                        {
+                            var sp = new Sprite2D { Texture = tex, Material = mat };
+                            host.AddChild(sp);
+                            batch.Add(sp);
+
+                            if (mat is ShaderMaterial || mat is CanvasItemMaterial)
+                            {
+                                var line = new Line2D
+                                {
+                                    Points = new[] { Vector2.Zero, new Vector2(2f, 2f) },
+                                    Width = 2f,
+                                    Material = mat
+                                };
+                                host.AddChild(line);
+                                batch.Add(line);
+
+                                var poly = new Polygon2D
+                                {
+                                    Polygon = new[] { Vector2.Zero, new Vector2(2f, 0f), new Vector2(0f, 2f) },
+                                    Material = mat
+                                };
+                                host.AddChild(poly);
+                                batch.Add(poly);
+                            }
+                        }
                     }
                     catch { }
                 }
@@ -97,9 +148,9 @@ public static class PortShaderWarmup
                     n.QueueFree();
             }
 
-            vp.QueueFree();
+            host.QueueFree();
             WriteMarker();
-            GD.Print($"[PortShaderWarmup] Done: {materials.Count} shaders in {sw.ElapsedMilliseconds}ms");
+            GD.Print($"[PortShaderWarmup] Done: {materials.Count} materials in {sw.ElapsedMilliseconds}ms");
         }
         catch (Exception ex)
         {
@@ -111,7 +162,8 @@ public static class PortShaderWarmup
     {
         var unique = new Dictionary<string, Material>();
         var matPaths = new List<string>();
-        CollectPaths("res://shaders", matPaths, false); CollectPaths("res://materials", matPaths, false);
+        CollectPaths("res://shaders", matPaths, false);
+        CollectPaths("res://materials", matPaths, false);
         for (int i = 0; i < matPaths.Count; i++)
         {
             LoadAndAdd(matPaths[i], unique);
@@ -119,13 +171,14 @@ public static class PortShaderWarmup
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
         }
 
-        var scenePaths = new List<string>();
-        // skip res://scenes on iOS
-        for (int i = 0; i < scenePaths.Count; i++)
+        // Scan only res://scenes/vfx with CacheMode.Ignore so scenes aren't pinned in RAM
+        var vfxPaths = new List<string>();
+        CollectPaths("res://scenes/vfx", vfxPaths, true);
+        for (int i = 0; i < vfxPaths.Count; i++)
         {
             try
             {
-                var packed = ResourceLoader.Load<PackedScene>(scenePaths[i], null, ResourceLoader.CacheMode.Reuse);
+                var packed = ResourceLoader.Load<PackedScene>(vfxPaths[i], null, ResourceLoader.CacheMode.Ignore);
                 if (packed != null)
                     ExtractFromScene(packed, unique);
             }
@@ -141,9 +194,13 @@ public static class PortShaderWarmup
     {
         try
         {
-            string key = mat is ShaderMaterial sm && sm.Shader != null
-                ? (sm.Shader.ResourcePath ?? sm.Shader.GetRid().ToString())
-                : (mat is ParticleProcessMaterial ? $"particle#{mat.GetRid()}" : (mat.ResourcePath ?? mat.GetRid().ToString()));
+            string key = mat switch
+            {
+                ShaderMaterial sm when sm.Shader != null => sm.Shader.ResourcePath ?? sm.Shader.GetRid().ToString(),
+                CanvasItemMaterial cm => $"canvas#{(int)cm.BlendMode}#{(int)cm.LightMode}",
+                ParticleProcessMaterial => $"particle#{mat.GetRid()}",
+                _ => mat.ResourcePath ?? mat.GetRid().ToString()
+            };
             unique.TryAdd(key, mat);
         }
         catch { }
