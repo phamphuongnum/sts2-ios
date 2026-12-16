@@ -212,7 +212,7 @@ public class NMouseCardPlay : NCardPlay
 				}
 				else if (inputEventMouseButton.IsReleased())
 				{
-					_isLeftMouseDown = false;
+					_isLeftMouseDown = false; if (OS.HasFeature("mobile") && !IsCardInPlayZone()) CancelPlayCard();
 				}
 				break;
 			case MouseButton.Right:

@@ -561,9 +561,12 @@ public class NGame : Control
 		FileDropHandler.OnFilesDropped(files);
 	}
 
-	public override void _Ready()
+	public override void _Process(double delta) { base._Process(delta); if (OS.HasFeature("ios") || OS.GetName() == "iOS") PortGcPacer.Update(Time.GetTicksMsec()); }
+
+    public override void _Ready()
 	{
 		_window = GetTree().Root;
+        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { _window.ContentScaleFactor = 0.75f; Engine.MaxFps = 60; }
 		_window.Connect(Viewport.SignalName.SizeChanged, Callable.From(OnWindowChange));
 		this.RemoveChildSafely(WorldEnvironment);
 	}
@@ -1064,16 +1067,18 @@ public class NGame : Control
 	public async Task GoToTimeline()
 	{
 		await Transition.FadeOut();
-		await PreloadManager.LoadCommonAndMainMenuAssets();
 		RunManager.Instance.CleanUp();
+        if (OS.HasFeature("mobile")) GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+        await PreloadManager.LoadCommonAndMainMenuAssets();
 		await LoadMainMenu(openTimeline: true);
 	}
 
 	public async Task ReturnToMainMenu()
 	{
 		await Transition.FadeOut();
-		await PreloadManager.LoadCommonAndMainMenuAssets();
 		RunManager.Instance.CleanUp();
+        if (OS.HasFeature("mobile")) GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+        await PreloadManager.LoadCommonAndMainMenuAssets();
 		await LoadMainMenu();
 	}
 
