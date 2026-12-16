@@ -14,7 +14,7 @@
 | Game Version | 0.113.1 |
 | Source commit | `532f6ea1e0c6d50792cf41bd8efbf384e79a69d2` |
 | Build | GitHub Actions run `49597420118` (macos-15) |
-| Download | https://github.com/phamphuongnum/sts2-ios/releases/download/v0.113.1-ios/sts2-unsigned.ipa |
+| Download | https://github.com/phamphuongnum/sts2-ios/releases/download/v0.113.1-ios-ipa/sts2-unsigned.ipa |
 
 > Values above are automatically synced and verified by `tools/refresh_release_notes.py --verify INSTALL_IOS.md` on every CI build.
 
