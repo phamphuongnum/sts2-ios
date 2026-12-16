@@ -9,7 +9,7 @@ namespace MegaCrit.Sts2.Core.Helpers;
 
 public static class PortShaderWarmup
 {
-    private const int WarmupVersion = 7;
+    private const int WarmupVersion = 8;
     private const int BatchSize = 6;
     private const int YieldEvery = 4;
     private static bool _started;
@@ -79,16 +79,9 @@ public static class PortShaderWarmup
             var tex = ImageTexture.CreateFromImage(img);
 
             // Also warm up standard CanvasItemMaterial blend modes across Sprite2D/Line2D/Polygon2D
-            var blendModes = new[]
-            {
-                CanvasItemMaterial.BlendModeEnum.Mix,
-                CanvasItemMaterial.BlendModeEnum.Add,
-                CanvasItemMaterial.BlendModeEnum.Sub,
-                CanvasItemMaterial.BlendModeEnum.Mul,
-                CanvasItemMaterial.BlendModeEnum.PremultAlpha
-            };
-            foreach (var bm in blendModes)
-                materials.Add(new CanvasItemMaterial { BlendMode = bm });
+            foreach (CanvasItemMaterial.BlendModeEnum bm in Enum.GetValues<CanvasItemMaterial.BlendModeEnum>())
+                foreach (CanvasItemMaterial.LightModeEnum lm in Enum.GetValues<CanvasItemMaterial.LightModeEnum>())
+                    materials.Add(new CanvasItemMaterial { BlendMode = bm, LightMode = lm });
 
             for (int i = 0; i < materials.Count; i += BatchSize)
             {
@@ -99,11 +92,11 @@ public static class PortShaderWarmup
                     try
                     {
                         var mat = materials[j];
-                        if (mat is ParticleProcessMaterial pm)
+                        if (mat is ParticleProcessMaterial || (mat is ShaderMaterial psm && psm.Shader?.GetMode() == Shader.Mode.Particles))
                         {
                             var gpu = new GpuParticles2D
                             {
-                                ProcessMaterial = pm,
+                                ProcessMaterial = mat,
                                 Amount = 1,
                                 Emitting = true,
                                 OneShot = false,
@@ -137,6 +130,12 @@ public static class PortShaderWarmup
                                 };
                                 host.AddChild(poly);
                                 batch.Add(poly);
+                                var nine = new NinePatchRect { Texture = tex, Size = new Vector2(4f, 4f), Material = mat };
+                                host.AddChild(nine);
+                                batch.Add(nine);
+                                var nine = new NinePatchRect { Texture = tex, Size = new Vector2(4f, 4f), Material = mat };
+                                host.AddChild(nine);
+                                batch.Add(nine);
                             }
                         }
                     }

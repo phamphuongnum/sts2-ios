@@ -42,3 +42,8 @@ static UIRectEdge sts2_deferEdges(id self, SEL _cmd) {
 }
 
 @end
+
+__attribute__((visibility("default"), used))
+int sts2_ios_thermal_state(void) {
+    return (int)[[NSProcessInfo processInfo] thermalState];
+}

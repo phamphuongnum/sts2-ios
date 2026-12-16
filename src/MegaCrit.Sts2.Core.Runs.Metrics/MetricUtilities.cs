@@ -64,6 +64,7 @@ public static class MetricUtilities
 
 	private static bool ShouldUploadMetrics()
 	{
+		if (Godot.OS.HasFeature("mobile")) return false;
 		if (ReleaseInfoManager.Instance.ReleaseInfo == null)
 		{
 			Log.Info("Skipping metrics upload, this is a debug build.");

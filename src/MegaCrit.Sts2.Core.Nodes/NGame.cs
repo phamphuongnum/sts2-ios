@@ -564,7 +564,7 @@ public class NGame : Control
 	    public override void _Ready()
 	{
 		_window = GetTree().Root;
-        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { _window.ContentScaleFactor = 1.0f; _window.ContentScaleSize = new Vector2I(1680, 960); Engine.MaxFps = 60; GetTree().ProcessFrame += () => PortGcPacer.Update(Time.GetTicksMsec()); PortParticleTuner.Attach(GetTree()); }
+        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { _window.ContentScaleFactor = 1.0f; _window.ContentScaleSize = new Vector2I(1680, 960); Engine.MaxFps = 60; GetTree().ProcessFrame += () => var now = Time.GetTicksMsec(); PortGcPacer.Update(now); PortFrameGovernor.Update(now); PortParticleTuner.Attach(GetTree()); }
 		_window.Connect(Viewport.SignalName.SizeChanged, Callable.From(OnWindowChange));
 		this.RemoveChildSafely(WorldEnvironment);
 	}
@@ -579,7 +579,7 @@ public class NGame : Control
 			_gameStartupComplete.TrySetResult();
 			return;
 		}
-		TaskHelper.RunSafely(OsDebugInfo.LogSystemInfo());
+		if (!OS.HasFeature("mobile")) TaskHelper.RunSafely(OsDebugInfo.LogSystemInfo());
 		TaskHelper.RunSafely(GitHelper.Initialize());
 		try
 		{

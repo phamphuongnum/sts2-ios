@@ -9,7 +9,7 @@ namespace MegaCrit.Sts2.Core.Assets;
 
 public class AssetLoadingSession
 {
-	private const int _batchSize = 128;
+	private static readonly int _batchSize = (OS.HasFeature("ios") || OS.GetName() == "iOS") ? 6 : 128;
 
 	private readonly string _name;
 
