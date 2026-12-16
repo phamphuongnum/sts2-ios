@@ -561,12 +561,10 @@ public class NGame : Control
 		FileDropHandler.OnFilesDropped(files);
 	}
 
-	public override void _Process(double delta) { base._Process(delta); if (OS.HasFeature("ios") || OS.GetName() == "iOS") PortGcPacer.Update(Time.GetTicksMsec()); }
-
-    public override void _Ready()
+	    public override void _Ready()
 	{
 		_window = GetTree().Root;
-        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { _window.ContentScaleFactor = 0.75f; Engine.MaxFps = 60; }
+        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { _window.ContentScaleFactor = 0.75f; Engine.MaxFps = 60; DisplayServer.ScreenSetOrientation(DisplayServer.ScreenOrientation.SensorLandscape); GetTree().ProcessFrame += () => PortGcPacer.Update(Time.GetTicksMsec()); PortParticleTuner.Attach(GetTree()); }
 		_window.Connect(Viewport.SignalName.SizeChanged, Callable.From(OnWindowChange));
 		this.RemoveChildSafely(WorldEnvironment);
 	}
@@ -784,6 +782,7 @@ public class NGame : Control
 	{
 		bool flag = false;
 		SettingsSave settingsSave = SaveManager.Instance.SettingsSave;
+        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { settingsSave.AspectRatioSetting = AspectRatioSetting.Auto; settingsSave.Msaa = 0; _window.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand; _window.Msaa2D = Viewport.Msaa.Disabled; _window.Msaa3D = Viewport.Msaa.Disabled; }
 		if (settingsSave.TargetDisplay == -1)
 		{
 			Log.Info("First time setup for display settings...");
@@ -981,6 +980,7 @@ public class NGame : Control
 		if (!PlatformUtil.GetSupportedWindowMode().ShouldForceFullscreen() && !SaveManager.Instance.SettingsSave.Fullscreen)
 		{
 			SettingsSave settingsSave = SaveManager.Instance.SettingsSave;
+        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { settingsSave.AspectRatioSetting = AspectRatioSetting.Auto; settingsSave.Msaa = 0; _window.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand; _window.Msaa2D = Viewport.Msaa.Disabled; _window.Msaa3D = Viewport.Msaa.Disabled; }
 			settingsSave.WindowSize = DisplayServer.WindowGetSize();
 			settingsSave.TargetDisplay = DisplayServer.WindowGetCurrentScreen();
 			settingsSave.WindowPosition = DisplayServer.WindowGetPosition() - DisplayServer.ScreenGetPosition(SaveManager.Instance.SettingsSave.TargetDisplay);
@@ -1027,7 +1027,7 @@ public class NGame : Control
 		await LoadMainMenu();
 		Log.Info($"[Startup] Time to main menu: {Time.GetTicksMsec():N0}ms");
 		LogResourceStats("main menu loaded (essential)");
-		TaskHelper.RunSafely(LoadDeferredStartupAssetsAsync());
+		if (!OS.HasFeature("ios") && OS.GetName() != "iOS") TaskHelper.RunSafely(LoadDeferredStartupAssetsAsync());
 		_joinCallbackHandler?.CheckForCommandLineJoin();
 	}
 
@@ -1067,18 +1067,14 @@ public class NGame : Control
 	public async Task GoToTimeline()
 	{
 		await Transition.FadeOut();
-		RunManager.Instance.CleanUp();
-        if (OS.HasFeature("mobile")) GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
-        await PreloadManager.LoadCommonAndMainMenuAssets();
+		if (OS.HasFeature("ios") || OS.GetName() == "iOS") { foreach (Node c in RootSceneContainer.GetChildren()) { RootSceneContainer.RemoveChildSafely(c); c.QueueFreeSafely(); } RunManager.Instance.CleanUp(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true); await PreloadManager.LoadMainMenuEssentials(); } else { RunManager.Instance.CleanUp(); await PreloadManager.LoadCommonAndMainMenuAssets(); }
 		await LoadMainMenu(openTimeline: true);
 	}
 
 	public async Task ReturnToMainMenu()
 	{
 		await Transition.FadeOut();
-		RunManager.Instance.CleanUp();
-        if (OS.HasFeature("mobile")) GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
-        await PreloadManager.LoadCommonAndMainMenuAssets();
+		if (OS.HasFeature("ios") || OS.GetName() == "iOS") { foreach (Node c in RootSceneContainer.GetChildren()) { RootSceneContainer.RemoveChildSafely(c); c.QueueFreeSafely(); } RunManager.Instance.CleanUp(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true); await PreloadManager.LoadMainMenuEssentials(); } else { RunManager.Instance.CleanUp(); await PreloadManager.LoadCommonAndMainMenuAssets(); }
 		await LoadMainMenu();
 	}
 

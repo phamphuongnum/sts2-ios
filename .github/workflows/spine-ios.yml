@@ -85,12 +85,11 @@ jobs:
           grep -E 'SPINE_VERSION_STRING' \
             spine-godot/spine_godot/spine-cpp/include/spine/Version.h
 
-      - name: Build ios-arm64 template_debug
+      - name: Apply no-gpu-readback patch
         run: |
           set -euo pipefail
-          cd spine-runtimes/spine-godot
-          scons -j"$(sysctl -n hw.logicalcpu)" \
-            platform=ios target=template_debug arch=arm64
+          git -C spine-runtimes apply "$GITHUB_WORKSPACE/patches/spine-no-gpu-readback.patch"
+          grep -n "no GPU readback" spine-runtimes/spine-godot/spine_godot/SpineSprite.cpp
 
       - name: Build ios-arm64 template_release
         run: |
@@ -104,7 +103,7 @@ jobs:
           set -euo pipefail
           cd spine-runtimes/spine-godot/bin/ios
           ls -la
-          for t in template_debug template_release; do
+          for t in template_release; do
             FW="libspine_godot.ios.$t.framework"
             test -d "$FW" || { echo "::error::missing $FW"; exit 1; }
             test -f "$FW/Info.plist" || { echo "::error::$FW has no Info.plist"; exit 1; }
@@ -148,7 +147,6 @@ jobs:
           cd spine-runtimes/spine-godot/bin/ios
           rm -f "${OLDPWD}/spine-godot-ios.zip"
           zip -qry "${OLDPWD}/spine-godot-ios.zip" \
-            libspine_godot.ios.template_debug.framework \
             libspine_godot.ios.template_release.framework
           cd "${OLDPWD}"
           ls -lh spine-godot-ios.zip

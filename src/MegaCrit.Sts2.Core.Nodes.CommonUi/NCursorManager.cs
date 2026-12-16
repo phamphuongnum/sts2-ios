@@ -184,7 +184,7 @@ public class NCursorManager : Node
 
 	public override void _EnterTree()
 	{
-		Input.SetCustomMouseCursor(_cursorInspect, Input.CursorShape.Help, _inspectHotSpot);
+		if (!OS.HasFeature("mobile")) Input.SetCustomMouseCursor(_cursorInspect, Input.CursorShape.Help, _inspectHotSpot);
 		UpdateCursor();
 	}
 
@@ -244,7 +244,7 @@ public class NCursorManager : Node
 			Image image = (_isDown ? CursorTilted : CursorNotTilted);
 			if (image != _lastSetCursor)
 			{
-				Input.SetCustomMouseCursor(image, Input.CursorShape.Arrow, HotSpot);
+				if (!OS.HasFeature("mobile")) Input.SetCustomMouseCursor(image, Input.CursorShape.Arrow, HotSpot);
 				_lastSetCursor = image;
 			}
 		}
@@ -269,7 +269,7 @@ public class NCursorManager : Node
 	private void RefreshCursorShown()
 	{
 		bool flag = !_isUsingController && _shouldShowCursor;
-		Input.MouseMode = (Input.MouseModeEnum)(flag ? 0 : 1);
+		if (!OS.HasFeature("mobile")) Input.MouseMode = (Input.MouseModeEnum)(flag ? 0 : 1);
 		if (!flag)
 		{
 			_lastSetCursor = null;

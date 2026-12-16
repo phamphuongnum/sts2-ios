@@ -268,7 +268,7 @@ public class NTargetingArrow : Node2D
 		_followMouse = !usingController;
 		if (!NControllerManager.Instance.IsUsingDirectionalNavigation && _followMouse)
 		{
-			Input.MouseMode = Input.MouseModeEnum.Hidden;
+			if (!OS.HasFeature("mobile")) Input.MouseMode = Input.MouseModeEnum.Hidden;
 		}
 		_fromPos = from;
 		if (usingController)
@@ -295,7 +295,7 @@ public class NTargetingArrow : Node2D
 		}
 		else
 		{
-			Input.MouseMode = Input.MouseModeEnum.Hidden;
+			if (!OS.HasFeature("mobile")) Input.MouseMode = Input.MouseModeEnum.Hidden;
 			_currentArrowPos = null;
 		}
 		Visible = !NCombatUi.IsDebugHideTargetingUi;
@@ -305,7 +305,7 @@ public class NTargetingArrow : Node2D
 	{
 		if (!NControllerManager.Instance.IsUsingDirectionalNavigation && _followMouse)
 		{
-			Input.MouseMode = Input.MouseModeEnum.Visible;
+			if (!OS.HasFeature("mobile")) Input.MouseMode = Input.MouseModeEnum.Visible;
 		}
 		_fromControl = null;
 		_currentArrowPos = null;
@@ -317,7 +317,7 @@ public class NTargetingArrow : Node2D
 	{
 		if (_followMouse)
 		{
-			Input.MouseMode = Input.MouseModeEnum.Visible;
+			if (!OS.HasFeature("mobile")) Input.MouseMode = Input.MouseModeEnum.Visible;
 		}
 	}
 
