@@ -20,6 +20,7 @@ public static class PortParticleTuner
 
     private static void OnNodeAdded(Node node)
     {
+        if (node is Control hc && node.GetType().Name == "NPlayerHand") { hc.OffsetTop -= 56f; hc.OffsetBottom -= 56f; }
         if (node is CpuParticles2D cpu) TuneCpu(cpu);
         else if (node is GpuParticles2D gpu) TuneGpu(gpu);
     }

@@ -564,7 +564,7 @@ public class NGame : Control
 	    public override void _Ready()
 	{
 		_window = GetTree().Root;
-        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { _window.ContentScaleFactor = 0.75f; Engine.MaxFps = 60; DisplayServer.ScreenSetOrientation(DisplayServer.ScreenOrientation.SensorLandscape); GetTree().ProcessFrame += () => PortGcPacer.Update(Time.GetTicksMsec()); PortParticleTuner.Attach(GetTree()); }
+        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { _window.ContentScaleFactor = 1.0f; _window.ContentScaleSize = new Vector2I(1680, 960); Engine.MaxFps = 60; DisplayServer.ScreenSetOrientation(DisplayServer.ScreenOrientation.SensorLandscape); GetTree().ProcessFrame += () => PortGcPacer.Update(Time.GetTicksMsec()); PortParticleTuner.Attach(GetTree()); PortShaderWarmup.Start(GetTree()); }
 		_window.Connect(Viewport.SignalName.SizeChanged, Callable.From(OnWindowChange));
 		this.RemoveChildSafely(WorldEnvironment);
 	}
@@ -782,7 +782,7 @@ public class NGame : Control
 	{
 		bool flag = false;
 		SettingsSave settingsSave = SaveManager.Instance.SettingsSave;
-        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { settingsSave.AspectRatioSetting = AspectRatioSetting.Auto; settingsSave.Msaa = 0; _window.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand; _window.Msaa2D = Viewport.Msaa.Disabled; _window.Msaa3D = Viewport.Msaa.Disabled; }
+        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { settingsSave.AspectRatioSetting = AspectRatioSetting.Auto; settingsSave.Msaa = 0; _window.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand; _window.ContentScaleFactor = 1.0f; _window.ContentScaleSize = new Vector2I(1680, 960); _window.Msaa2D = Viewport.Msaa.Disabled; _window.Msaa3D = Viewport.Msaa.Disabled; }
 		if (settingsSave.TargetDisplay == -1)
 		{
 			Log.Info("First time setup for display settings...");
@@ -980,7 +980,7 @@ public class NGame : Control
 		if (!PlatformUtil.GetSupportedWindowMode().ShouldForceFullscreen() && !SaveManager.Instance.SettingsSave.Fullscreen)
 		{
 			SettingsSave settingsSave = SaveManager.Instance.SettingsSave;
-        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { settingsSave.AspectRatioSetting = AspectRatioSetting.Auto; settingsSave.Msaa = 0; _window.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand; _window.Msaa2D = Viewport.Msaa.Disabled; _window.Msaa3D = Viewport.Msaa.Disabled; }
+        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { settingsSave.AspectRatioSetting = AspectRatioSetting.Auto; settingsSave.Msaa = 0; _window.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand; _window.ContentScaleFactor = 1.0f; _window.ContentScaleSize = new Vector2I(1680, 960); _window.Msaa2D = Viewport.Msaa.Disabled; _window.Msaa3D = Viewport.Msaa.Disabled; }
 			settingsSave.WindowSize = DisplayServer.WindowGetSize();
 			settingsSave.TargetDisplay = DisplayServer.WindowGetCurrentScreen();
 			settingsSave.WindowPosition = DisplayServer.WindowGetPosition() - DisplayServer.ScreenGetPosition(SaveManager.Instance.SettingsSave.TargetDisplay);
