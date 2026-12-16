@@ -9,7 +9,7 @@ namespace MegaCrit.Sts2.Core.Helpers;
 
 public static class PortShaderWarmup
 {
-    private const int WarmupVersion = 5;
+    private const int WarmupVersion = 6;
     private const int BatchSize = 8;
     private const int YieldEvery = 4;
     private static bool _started;
@@ -52,7 +52,7 @@ public static class PortShaderWarmup
         var sw = Stopwatch.StartNew();
         try
         {
-            for (int f = 0; f < 30; f++)
+            for (int f = 0; f < 90; f++)
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
             await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
@@ -111,7 +111,7 @@ public static class PortShaderWarmup
     {
         var unique = new Dictionary<string, Material>();
         var matPaths = new List<string>();
-        CollectPaths("res://", matPaths, false);
+        CollectPaths("res://shaders", matPaths, false); CollectPaths("res://materials", matPaths, false);
         for (int i = 0; i < matPaths.Count; i++)
         {
             LoadAndAdd(matPaths[i], unique);
@@ -120,7 +120,7 @@ public static class PortShaderWarmup
         }
 
         var scenePaths = new List<string>();
-        CollectPaths("res://scenes", scenePaths, true);
+        // skip res://scenes on iOS
         for (int i = 0; i < scenePaths.Count; i++)
         {
             try

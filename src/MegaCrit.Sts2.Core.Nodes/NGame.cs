@@ -564,7 +564,7 @@ public class NGame : Control
 	    public override void _Ready()
 	{
 		_window = GetTree().Root;
-        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { _window.ContentScaleFactor = 1.0f; _window.ContentScaleSize = new Vector2I(1680, 960); Engine.MaxFps = 60; DisplayServer.ScreenSetOrientation(DisplayServer.ScreenOrientation.SensorLandscape); GetTree().ProcessFrame += () => PortGcPacer.Update(Time.GetTicksMsec()); PortParticleTuner.Attach(GetTree()); PortShaderWarmup.Start(GetTree()); }
+        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { _window.ContentScaleFactor = 1.0f; _window.ContentScaleSize = new Vector2I(1680, 960); Engine.MaxFps = 60; DisplayServer.ScreenSetOrientation(DisplayServer.ScreenOrientation.SensorLandscape); GetTree().ProcessFrame += () => PortGcPacer.Update(Time.GetTicksMsec()); PortParticleTuner.Attach(GetTree()); }
 		_window.Connect(Viewport.SignalName.SizeChanged, Callable.From(OnWindowChange));
 		this.RemoveChildSafely(WorldEnvironment);
 	}
@@ -1027,7 +1027,7 @@ public class NGame : Control
 		await LoadMainMenu();
 		Log.Info($"[Startup] Time to main menu: {Time.GetTicksMsec():N0}ms");
 		LogResourceStats("main menu loaded (essential)");
-		if (!OS.HasFeature("ios") && OS.GetName() != "iOS") TaskHelper.RunSafely(LoadDeferredStartupAssetsAsync());
+		if (!OS.HasFeature("ios") && OS.GetName() != "iOS") TaskHelper.RunSafely(LoadDeferredStartupAssetsAsync()); else PortShaderWarmup.Start(GetTree());
 		_joinCallbackHandler?.CheckForCommandLineJoin();
 	}
 
