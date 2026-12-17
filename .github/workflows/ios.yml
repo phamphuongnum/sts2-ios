@@ -162,6 +162,7 @@ jobs:
           chmod +x "$APP/sts2"
           if ! xcrun dyld_info -exports "$APP/sts2" | grep -F "sts2_ios_thermal_state"; then
             echo "::error::Expected symbol sts2_ios_thermal_state is not exported by $APP/sts2"
+            xcrun nm -gU "$APP/sts2" | grep -i thermal || true
             exit 1
           fi
           FMOD="$APP/Frameworks/fmod.ios.template_release.framework/fmod.ios.template_release"
