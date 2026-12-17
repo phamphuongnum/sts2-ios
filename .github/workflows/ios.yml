@@ -8,17 +8,24 @@ on:
         required: false
         default: 'app.scarlet3615.kumquat5811'
 
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ios-ipa-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: macos-15-intel
     timeout-minutes: 60
 
     permissions:
-      contents: write
+      contents: read
 
     env:
       BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'app.scarlet3615.kumquat5811' }}
-      GAME_VERSION: v0.111.1
+      GAME_VERSION: v0.113.1  # must match tools/build_manifest.json
       PCK_TAG: v0.113.1-ios
       PCK_ASSET: sts2.pck.zip
       FW_TAG: v0.107.1-ios
@@ -26,9 +33,27 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4
         with:
           lfs: true
+          persist-credentials: false
+
+      - name: Check version manifest and disk space
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          m = json.load(open('tools/build_manifest.json'))
+          assert os.environ['GAME_VERSION'] == m['game_version'], (os.environ['GAME_VERSION'], m['game_version'])
+          assert os.environ['PCK_TAG'] == m['components']['pck']['tag']
+          assert os.environ['FW_TAG'] == m['components']['frameworks']['tag']
+          print('version manifest OK:', m['game_version'])
+          PY
+          df -h .
+          free_gb=$(df -g . | tail -1 | awk '{print $4}')
+          echo "free disk: ${free_gb} GB"
+          if [ "$free_gb" -lt 15 ]; then echo "::error::less than 15 GB free"; exit 1; fi
+          python3 -m unittest discover -s tools/tests -v
 
       - name: Setup .NET 9
         uses: actions/setup-dotnet@v4
@@ -37,24 +62,41 @@ jobs:
 
       - name: Fetch sts2.pck and frameworks
         run: |
+          set -euo pipefail
+          verify() {  # $1=file $2=component; FAIL stops, UNVERIFIED warns loudly
+            set +e
+            python3 tools/verify_download.py "$1" --manifest tools/build_manifest.json --component "$2"
+            code=$?
+            set -e
+            if [ "$code" -eq 1 ]; then echo "::error::checksum verification FAILED for $1"; exit 1; fi
+            if [ "$code" -eq 2 ]; then echo "::warning::$1 integrity UNVERIFIED (no trusted hash in tools/build_manifest.json)"; fi
+          }
           if [ ! -f sts2.pck ]; then
             curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$PCK_ASSET" "https://github.com/${{ github.repository }}/releases/download/${PCK_TAG}/${PCK_ASSET}"
+            verify "$PCK_ASSET" pck
             unzip -q "$PCK_ASSET" -d .
             rm -f "$PCK_ASSET"
           fi
+          test -f sts2.pck || { echo "::error::sts2.pck missing after fetch"; exit 1; }
           if [ ! -d sts2.xcframework ] || [ ! -d MoltenVK.xcframework ]; then
             curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$FW_ASSET" "https://github.com/HDZ123321/sts2-ios/releases/download/${FW_TAG}/${FW_ASSET}"
+            verify "$FW_ASSET" frameworks
             unzip -q "$FW_ASSET" -d .
             rm -f "$FW_ASSET"
             find . -path "*fmod.ios.template_release.framework*/Info.plist" -exec /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.placeholder.sts2.framework.fmod-ios-template-release" {} \;
+          fi
+          # Spine replacement is independent of the framework download above:
+          # it must run even when the frameworks were already present.
           if curl -fsSL -o spine-godot-ios.zip "https://github.com/${{ github.repository }}/releases/download/spine-godot-ios/spine-godot-ios.zip"; then
+            verify spine-godot-ios.zip spine
             mkdir -p /tmp/spine-patched && unzip -q spine-godot-ios.zip -d /tmp/spine-patched && rm -f spine-godot-ios.zip
             find . -type d -name "libspine_godot.ios.template_release.framework" | while read -r dst; do
               echo "Replacing $dst with patched no-gpu-readback Spine framework"
               rm -rf "$dst" && cp -R /tmp/spine-patched/libspine_godot.ios.template_release.framework "$dst"
             done
             rm -rf /tmp/spine-patched
-          fi
+          else
+            echo "::warning::spine-godot-ios.zip not downloaded; keeping bundled Spine framework"
           fi
 
       - name: Build tools & NativeAOT (ios-arm64)
@@ -99,18 +141,63 @@ jobs:
           cp res/RegentArt.pck "$APP/RegentArt.pck"
           cp res/RegentFemArt.pck "$APP/RegentFemArt.pck"
 
-      - name: Package IPA (fast store) & Publish to Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Package IPA (fast store)
         run: |
           set -euo pipefail
           mkdir -p build/Payload
           cp -R build/sts2.xcarchive/Products/Applications/sts2.app build/Payload/
-          rm -rf build/Payload/sts2.app/PlugIns/Sts2Island*
+          # Dynamic Island: patch_app_sources.py compiles the app-side bridge
+          # into the app; no widget extension target is created, so PlugIns
+          # should not exist. If it does, log it and remove it explicitly
+          # (unsigned .appex breaks sideload signing); validate_ipa.py then
+          # FAILs on any plugin that remains.
+          if [ -d build/Payload/sts2.app/PlugIns ]; then
+            echo "::warning::PlugIns present before packaging:"
+            ls -la build/Payload/sts2.app/PlugIns
+            rm -rf build/Payload/sts2.app/PlugIns/Sts2Island*
+          fi
           cd build
           rm -f sts2-unsigned.ipa
           zip -0 -qry sts2-unsigned.ipa Payload
           ls -lh sts2-unsigned.ipa
-          cd ..
-          gh release view "$PCK_TAG" >/dev/null 2>&1 || gh release create "$PCK_TAG" --title "Slay the Spire 2 iOS ${GITHUB_SHA::7}" --notes "Automated build ${GITHUB_SHA}"
-          gh release upload "$PCK_TAG" build/sts2-unsigned.ipa --clobber
+
+      - name: Validate IPA
+        run: |
+          python3 tools/validate_ipa.py build/sts2-unsigned.ipa \
+            --manifest tools/build_manifest.json --bundle-id "$BUNDLE_ID"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v4
+        with:
+          name: sts2-unsigned-ipa
+          path: build/sts2-unsigned.ipa
+          retention-days: 7
+          compression-level: 0
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      # IPA goes to its own tag; the PCK release (v0.113.1-ios) is an input
+      # and must not be overwritten by build outputs.
+      IPA_TAG: v0.113.1-ios-ipa
+    steps:
+      - name: Download IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: sts2-unsigned-ipa
+
+      - name: Publish IPA to its own release tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ls -lh sts2-unsigned.ipa
+          gh release view "$IPA_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$IPA_TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "Slay the Spire 2 iOS IPA ${GITHUB_SHA::7}" \
+              --notes "Automated unsigned IPA build ${GITHUB_SHA}. Input PCK release is separate."
+          gh release upload "$IPA_TAG" sts2-unsigned.ipa --repo "$GITHUB_REPOSITORY" --clobber
