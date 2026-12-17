@@ -41,6 +41,7 @@ SOURCES = [
     ("sts2/island/Sts2RunActivityAttributes.swift", "sourcecode.swift"),
     ("sts2/island/Sts2IslandBridge.swift", "sourcecode.swift"),
     ("sts2/island/Sts2IslandBootstrap.m", "sourcecode.c.objc"),
+    ("sts2/Sts2PckLoader.m", "sourcecode.c.objc"),
 ]
 
 SWIFT_SETTINGS = [
