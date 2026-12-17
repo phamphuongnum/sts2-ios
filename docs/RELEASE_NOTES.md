@@ -21,7 +21,6 @@
 ```
 Payload/sts2.app/sts2                                    {{SIZE_STS2}}   Godot 4.5.1 Mono iOS runtime
 Payload/sts2.app/Frameworks/sts2.dylib                  {{SIZE_DYLIB}}   .NET 9 NativeAOT game logic
-Payload/sts2.app/Frameworks/libswift_Concurrency.dylib  {{SIZE_SWIFT}}   Swift concurrency runtime
 Payload/sts2.app/Frameworks/libspine_godot.ios.template_release.framework/
   libspine_godot.ios.template_release                   {{SIZE_SPINE}}   Spine 4.2 animations
 Payload/sts2.app/Frameworks/fmod.ios.template_release.framework/

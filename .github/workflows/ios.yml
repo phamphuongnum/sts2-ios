@@ -198,7 +198,6 @@ jobs:
           rm -rf build/Payload
           mkdir -p build/Payload
           cp -R build/sts2.xcarchive/Products/Applications/sts2.app build/Payload/
-          rm -rf build/Payload/sts2.app/PlugIns/Sts2Island*
           (
             cd build
             rm -f sts2-unsigned.ipa

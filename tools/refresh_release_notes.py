@@ -46,7 +46,6 @@ def member_sizes(ipa: Path) -> dict[str, int]:
     wanted = {
         "sts2": "Payload/sts2.app/sts2",
         "dylib": "Payload/sts2.app/Frameworks/sts2.dylib",
-        "swift": "Payload/sts2.app/Frameworks/libswift_Concurrency.dylib",
         "spine": "Payload/sts2.app/Frameworks/libspine_godot.ios.template_release.framework/"
                  "libspine_godot.ios.template_release",
         "fmod": "Payload/sts2.app/Frameworks/fmod.ios.template_release.framework/"
@@ -80,7 +79,6 @@ EXTERNAL_PCK_LABEL = "external (BYOA — Documents/sts2.pck)"
 INSTALL_STRUCT = [
     (r"^(Payload/sts2\.app/sts2\s+)([\d,]+)(\s)", "SIZE_STS2"),
     (r"^(Payload/sts2\.app/Frameworks/sts2\.dylib\s+)([\d,]+)(\s)", "SIZE_DYLIB"),
-    (r"^(Payload/sts2\.app/Frameworks/libswift_Concurrency\.dylib\s+)([\d,]+)(\s)", "SIZE_SWIFT"),
     (r"^(  libspine_godot\.ios\.template_release\s+)([\d,]+)(\s)", "SIZE_SPINE"),
     (r"^(  fmod\.ios\.template_release\s+)([\d,]+)(\s)", "SIZE_FMOD"),
     (r"^(Payload/sts2\.app/sts2\.pck\s+)([\d,]+|external \(BYOA — Documents/sts2\.pck\))(\s)", "SIZE_PCK"),
@@ -211,7 +209,6 @@ def main() -> int:
         "DOWNLOAD_URL": "https://github.com/%s/releases/download/%s/sts2-unsigned.ipa" % (args.repo, args.tag),
         "SIZE_STS2": "{:,}".format(sizes.get("sts2", 0)),
         "SIZE_DYLIB": "{:,}".format(sizes.get("dylib", 0)),
-        "SIZE_SWIFT": "{:,}".format(sizes.get("swift", 0)),
         "SIZE_SPINE": "{:,}".format(sizes.get("spine", 0)),
         "SIZE_FMOD": "{:,}".format(sizes.get("fmod", 0)),
         "SIZE_PCK": "{:,}".format(sizes["pck"]) if "pck" in sizes else EXTERNAL_PCK_LABEL,

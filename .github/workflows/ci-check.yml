@@ -139,7 +139,6 @@ jobs:
               base_members = [
                   ("Payload/sts2.app/sts2", 123456),
                   ("Payload/sts2.app/Frameworks/sts2.dylib", 234567),
-                  ("Payload/sts2.app/Frameworks/libswift_Concurrency.dylib", 34567),
                   ("Payload/sts2.app/Frameworks/libspine_godot.ios.template_release.framework/libspine_godot.ios.template_release", 45678),
                   ("Payload/sts2.app/Frameworks/fmod.ios.template_release.framework/fmod.ios.template_release", 56789),
                   ("Payload/sts2.app/release_info.json", 173),
@@ -175,7 +174,10 @@ jobs:
                   subprocess.run(["python3", "tools/patch_app_sources.py", str(pbx)], check=True)
                   subprocess.run(["python3", "tools/patch_app_sources.py", str(pbx)], check=True)
                   txt = pbx.read_text(encoding="utf-8")
+                  assert "Sts2IosBridge.m" in txt
                   assert "Sts2PckLoader.m" in txt
+                  assert "SWIFT_VERSION" not in txt
+                  assert "ActivityKit" not in txt
                   has_pck_res = "D0BCFE7818AEBFEB004A7AAE /* sts2.pck in Resources */," in txt
                   assert has_pck_res == (mode == "default"), f"unexpected sts2.pck resource state in {mode}"
           print("refresh_release_notes (with_pck + byoa_no_pck) & pbxproj dry-run OK")

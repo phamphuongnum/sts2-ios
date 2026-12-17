@@ -23,7 +23,6 @@
 ```
 Payload/sts2.app/sts2                                    61,473,048   Main binary (Godot 4.5.1 Mono)
 Payload/sts2.app/Frameworks/sts2.dylib                  215,575,336   NativeAOT game logic
-Payload/sts2.app/Frameworks/libswift_Concurrency.dylib    7,741,808   Swift concurrency runtime
 Payload/sts2.app/Frameworks/libspine_godot.ios.template_release.framework/
   libspine_godot.ios.template_release                     1,273,248   Spine 4.2 GDExtension
 Payload/sts2.app/Frameworks/fmod.ios.template_release.framework/
