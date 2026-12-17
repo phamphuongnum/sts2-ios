@@ -2,456 +2,1449 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Logging;
 
 namespace MegaCrit.Sts2.Core.Helpers;
 
+/// <summary>
+/// Real-VFX Pure-Visual shader/pipeline warmup for iOS (MoltenVK/Metal):
+///   1. Clones visual-only node trees from PackedScene.GetState() (GPUParticles2D with real
+///      ProcessMaterial/Material/Trail settings, CPUParticles2D, Sprite2D, TextureRect,
+///      NinePatchRect, ColorRect, Polygon2D, Line2D, MeshInstance2D, Panel, CanvasGroup,
+///      BackBufferCopy, and 16x16 SubViewports) WITHOUT scripts, audio, or gameplay side-effects.
+///   2. Persists incremental progress in Documents/warmed_scenes_v1.txt across launches so
+///      background warmup never gives up permanently at a session timeout and resumes until 100%.
+///   3. Exposes WarmupAssetPathsAsync() so PreloadManager can pre-warm newly loaded run/combat
+///      VFX during dark room transitions within a strict millisecond budget.
+/// </summary>
 public static class PortShaderWarmup
 {
-    private const int WarmupVersion = 10;
-    private const int BatchSize = 1;
-    private const int YieldEvery = 1;
-    private const long MaxWarmupMs = 45_000;
-    private const long SlowFileMs = 12;
-    private const long SlowNodeFrameMs = 33;
-    private static bool _started;
+	private const int WarmupVersion = 11;
+	private const string ProgressFileName = "warmed_scenes_v1.txt";
+	private const string CanvasMatrixKey = "__port_canvas_blend_matrix_v1__";
 
-    private enum WarmupShape
-    {
-        GpuParticles,
-        Sprite,
-        Line,
-        Polygon,
-        NinePatch
-    }
+	private const int InitialDelayFrames = 90;
+	private const long BackgroundSessionBudgetMs = 30_000;
+	private const long ProgressFlushIntervalMs = 15_000;
+	private const long SlowFrameMs = 33;
+	private const int MaxSceneRecursionDepth = 4;
+	private const int MaxVisualNodesPerScene = 24;
 
-    public static void Start(SceneTree tree)
-    {
-        if (_started || tree == null) return;
-        _started = true;
-        if (!NeedsWarmup())
-        {
-            WriteDiag(materialsCollected: -1, nodesWarmed: 0, elapsedMs: 0, timedOut: false, skippedByMarker: true);
-            return;
-        }
-        _ = RunWarmup(tree);
-    }
+	private static readonly string[] MaterialScanDirs =
+	{
+		"res://shaders",
+		"res://materials",
+	};
 
-    private static bool NeedsWarmup()
-    {
-        try
-        {
-            string p = System.IO.Path.Combine(OS.GetUserDataDir(), "shader_warmup_version");
-            return !System.IO.File.Exists(p) || System.IO.File.ReadAllText(p).Trim() != WarmupVersion.ToString(CultureInfo.InvariantCulture);
-        }
-        catch
-        {
-            return true;
-        }
-    }
+	private static readonly string[] SceneScanDirs =
+	{
+		"res://scenes/vfx",
+		"res://scenes/cards",
+	};
 
-    private static void WriteMarker()
-    {
-        try
-        {
-            System.IO.File.WriteAllText(
-                System.IO.Path.Combine(OS.GetUserDataDir(), "shader_warmup_version"),
-                WarmupVersion.ToString(CultureInfo.InvariantCulture)
-            );
-        }
-        catch { }
-    }
+	private static readonly HashSet<string> SkippedNodeTypes = new(StringComparer.Ordinal)
+	{
+		"AudioStreamPlayer",
+		"AudioStreamPlayer2D",
+		"AudioStreamPlayer3D",
+		"AnimationPlayer",
+		"AnimationTree",
+		"Timer",
+		"Camera2D",
+		"Camera3D",
+	};
 
-    private static void WriteDiag(int materialsCollected, int nodesWarmed, long elapsedMs, bool timedOut, bool skippedByMarker)
-    {
-        try
-        {
-            string safeSummary = "unavailable";
-            try
-            {
-                Vector2I winSize = DisplayServer.WindowGetSize();
-                Rect2I safeArea = DisplayServer.GetDisplaySafeArea();
-                safeSummary = string.Format(
-                    CultureInfo.InvariantCulture,
-                    "win={0}x{1} safe=({2},{3},{4},{5})",
-                    winSize.X, winSize.Y,
-                    safeArea.Position.X, safeArea.Position.Y, safeArea.Size.X, safeArea.Size.Y
-                );
-            }
-            catch { }
+	private static readonly HashSet<string> _warmedPaths = new(StringComparer.Ordinal);
+	private static bool _warmedLoaded;
+	private static bool _warmedDirty;
+	private static bool _started;
+	private static bool _stepBusy;
+	private static int _transitionDepth;
 
-            string diagPath = System.IO.Path.Combine(OS.GetUserDataDir(), "port_diag.txt");
-            string content = string.Format(
-                CultureInfo.InvariantCulture,
-                "utc={0:O}\nwarmup_version={1}\nwarmup_skipped={2}\nmaterials={3}\nnodes_warmed={4}\nelapsed_ms={5}\ntimed_out={6}\nsafe_area={7}\n",
-                DateTime.UtcNow,
-                WarmupVersion,
-                skippedByMarker,
-                materialsCollected,
-                nodesWarmed,
-                elapsedMs,
-                timedOut,
-                safeSummary
-            );
-            System.IO.File.WriteAllText(diagPath, content);
-        }
-        catch { }
-    }
+	private static int _lastTotalDiscovered;
+	private static int _lastSessionWarmed;
+	private static int _totalTransitionWarmed;
+	private static long _lastElapsedMs;
+	private static bool _lastComplete;
 
-    private static async Task YieldFrames(SceneTree tree, int count)
-    {
-        for (int i = 0; i < count; i++)
-            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-    }
+	private static ImageTexture? _fallbackTex;
+	private static QuadMesh? _fallbackQuadMesh;
 
-    private static async Task RunWarmup(SceneTree tree)
-    {
-        var sw = Stopwatch.StartNew();
-        int materialsCount = 0;
-        int nodesWarmed = 0;
-        bool timedOut = false;
-        Node2D? host = null;
+	private sealed class SubViewportSpec
+	{
+		public bool TransparentBg;
+		public bool UseHdr2D;
+		public string Key => $"sv#{(TransparentBg ? 1 : 0)}#{(UseHdr2D ? 1 : 0)}";
+	}
 
-        try
-        {
-            await YieldFrames(tree, 90);
-            await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+	private sealed class CloneBuildContext
+	{
+		public readonly Node2D Root;
+		public readonly ImageTexture FallbackTex;
+		public readonly QuadMesh FallbackMesh;
+		public readonly Dictionary<string, SubViewport> SubViewports = new(StringComparer.Ordinal);
+		public readonly HashSet<string> SceneNodeDedupe = new(StringComparer.Ordinal);
+		public readonly HashSet<string> VisitedScenes = new(StringComparer.Ordinal);
+		public int VisualNodeCount;
+		public bool HasInterestingVisual;
 
-            var materials = await CollectMaterialsAsync(tree, sw);
-            materialsCount = materials.Count;
-            Log.Info($"[PortShaderWarmup] Collected {materials.Count} unique materials (v{WarmupVersion}, {sw.ElapsedMilliseconds}ms)");
+		public CloneBuildContext(Node2D root, ImageTexture fallbackTex, QuadMesh fallbackMesh)
+		{
+			Root = root;
+			FallbackTex = fallbackTex;
+			FallbackMesh = fallbackMesh;
+		}
 
-            if (sw.ElapsedMilliseconds >= MaxWarmupMs)
-            {
-                timedOut = true;
-                Log.Warn($"[PortShaderWarmup] Timeout reached during collection ({sw.ElapsedMilliseconds}ms); marking v{WarmupVersion} done");
-                WriteMarker();
-                WriteDiag(materialsCount, nodesWarmed, sw.ElapsedMilliseconds, timedOut, skippedByMarker: false);
-                return;
-            }
+		public Node GetOrCreateTargetParent(SubViewportSpec? svSpec)
+		{
+			if (svSpec == null)
+			{
+				return Root;
+			}
+			if (!SubViewports.TryGetValue(svSpec.Key, out SubViewport? sv) || !GodotObject.IsInstanceValid(sv))
+			{
+				sv = new SubViewport
+				{
+					Size = new Vector2I(16, 16),
+					TransparentBg = svSpec.TransparentBg,
+					UseHdr2D = svSpec.UseHdr2D,
+					RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+				};
+				Root.AddChild(sv);
+				SubViewports[svSpec.Key] = sv;
+			}
+			return sv;
+		}
+	}
 
-            // Also warm up standard CanvasItemMaterial blend modes across Sprite2D/Line2D/Polygon2D/NinePatchRect
-            var existingCanvas = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var m in materials)
-            {
-                if (m is CanvasItemMaterial existingCm)
-                    existingCanvas.Add($"canvas#{(int)existingCm.BlendMode}#{(int)existingCm.LightMode}");
-            }
-            foreach (CanvasItemMaterial.BlendModeEnum bm in Enum.GetValues<CanvasItemMaterial.BlendModeEnum>())
-            {
-                foreach (CanvasItemMaterial.LightModeEnum lm in Enum.GetValues<CanvasItemMaterial.LightModeEnum>())
-                {
-                    if (existingCanvas.Add($"canvas#{(int)bm}#{(int)lm}"))
-                        materials.Add(new CanvasItemMaterial { BlendMode = bm, LightMode = lm });
-                }
-            }
-            materialsCount = materials.Count;
+	public static void Start(SceneTree tree)
+	{
+		if (_started || tree == null || !PortPlatform.IsIos)
+		{
+			return;
+		}
+		_started = true;
+		EnsureWarmedSetLoaded();
+		_ = RunBackgroundWarmupAsync(tree);
+	}
 
-            if (materials.Count == 0)
-            {
-                WriteMarker();
-                WriteDiag(0, 0, sw.ElapsedMilliseconds, timedOut: false, skippedByMarker: false);
-                return;
-            }
+	/// <summary>
+	/// Pre-warms un-warmed VFX scenes/materials/shaders from a freshly preloaded asset set
+	/// (e.g., PreloadManager.LoadRunAssets or LoadRoomCombatAssets) during dark transitions.
+	/// Cooperatively pauses background warmup while active and caps total time to budgetMs.
+	/// </summary>
+	public static async Task WarmupAssetPathsAsync(IEnumerable<string>? paths, long budgetMs)
+	{
+		if (!PortPlatform.IsIos || paths == null || budgetMs <= 0)
+		{
+			return;
+		}
+		SceneTree? tree = Engine.GetMainLoop() as SceneTree;
+		if (tree == null || tree.Root == null || !GodotObject.IsInstanceValid(tree.Root))
+		{
+			return;
+		}
 
-            // Build 1-node-per-step work queue so we never compile multiple pipelines in one frame
-            var work = new List<(Material Mat, WarmupShape Shape)>(materials.Count * 2);
-            foreach (var mat in materials)
-            {
-                if (mat is ParticleProcessMaterial || (mat is ShaderMaterial psm && psm.Shader?.GetMode() == Shader.Mode.Particles))
-                {
-                    work.Add((mat, WarmupShape.GpuParticles));
-                }
-                else if (mat is ShaderMaterial || mat is CanvasItemMaterial)
-                {
-                    work.Add((mat, WarmupShape.Sprite));
-                    work.Add((mat, WarmupShape.Line));
-                    work.Add((mat, WarmupShape.Polygon));
-                    work.Add((mat, WarmupShape.NinePatch));
-                }
-                else
-                {
-                    work.Add((mat, WarmupShape.Sprite));
-                }
-            }
+		EnsureWarmedSetLoaded();
 
-            // Render directly on tree.Root (behind UI) so Metal/MoltenVK compiles PSOs
-            // against the exact swapchain/render-target format of the main window.
-            host = new Node2D
-            {
-                Position = new Vector2(4f, 4f),
-                Modulate = new Color(1f, 1f, 1f, 0.01f),
-                ZIndex = -4096
-            };
-            tree.Root.AddChild(host);
-            tree.Root.MoveChild(host, 0);
+		var candidates = new List<string>();
+		var seen = new HashSet<string>(StringComparer.Ordinal);
+		foreach (string raw in paths)
+		{
+			if (string.IsNullOrEmpty(raw))
+			{
+				continue;
+			}
+			string clean = NormalizeAssetPath(raw);
+			if (!IsWarmablePath(clean) || _warmedPaths.Contains(clean) || !seen.Add(clean))
+			{
+				continue;
+			}
+			candidates.Add(clean);
+		}
 
-            var img = Image.CreateEmpty(2, 2, false, Image.Format.Rgba8);
-            img.Fill(Colors.White);
-            var tex = ImageTexture.CreateFromImage(img);
+		if (candidates.Count == 0)
+		{
+			return;
+		}
 
-            for (int i = 0; i < work.Count; i += BatchSize)
-            {
-                if (sw.ElapsedMilliseconds >= MaxWarmupMs)
-                {
-                    timedOut = true;
-                    Log.Warn($"[PortShaderWarmup] Timeout reached after {nodesWarmed}/{work.Count} nodes ({sw.ElapsedMilliseconds}ms); marking v{WarmupVersion} done");
-                    break;
-                }
+		var sw = Stopwatch.StartNew();
+		_transitionDepth++;
+		Node2D? host = null;
+		int warmedThisCall = 0;
 
-                var item = work[i];
-                Node? spawned = SpawnWarmupNode(item.Mat, item.Shape, tex);
-                if (spawned == null)
-                    continue;
+		try
+		{
+			// Wait briefly if background warmup is mid-frame on a single scene.
+			while (_stepBusy && sw.ElapsedMilliseconds < budgetMs)
+			{
+				await YieldFrames(tree, 1);
+			}
+			if (_stepBusy || sw.ElapsedMilliseconds >= budgetMs)
+			{
+				return;
+			}
 
-                long stepStartMs = sw.ElapsedMilliseconds;
-                host.AddChild(spawned);
-                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-                long firstFrameMs = sw.ElapsedMilliseconds - stepStartMs;
+			_stepBusy = true;
+			host = CreateHiddenHost(tree);
+			EnsureFallbackResources();
+			IReadOnlySet<string> cachedKeys = PreloadManager.Cache.GetLoadedCacheAssets();
 
-                // Rest at least 3 ProcessFrames total per node (+4 extra if compile frame > 33ms)
-                await YieldFrames(tree, 2);
-                if (firstFrameMs > SlowNodeFrameMs)
-                    await YieldFrames(tree, 4);
+			foreach (string path in candidates)
+			{
+				if (sw.ElapsedMilliseconds >= budgetMs)
+				{
+					break;
+				}
+				if (_warmedPaths.Contains(path))
+				{
+					continue;
+				}
 
-                spawned.QueueFree();
-                nodesWarmed++;
-            }
+				bool rendered = false;
+				try
+				{
+					Resource? res = TryGetCachedOrLoad(path, cachedKeys, reuseCache: true);
+					if (res != null)
+					{
+						rendered = await WarmupResourceAsync(tree, host, res, path, restFrames: 2, slowExtraFrames: 0, sw);
+					}
+					MarkWarmed(path);
+					if (rendered)
+					{
+						warmedThisCall++;
+					}
+				}
+				catch (Exception ex)
+				{
+					Log.Warn($"[PortShaderWarmup] Transition pre-warm failed for {path}: {ex.Message}");
+					MarkWarmed(path);
+				}
+			}
 
-            host.QueueFree();
-            host = null;
-            WriteMarker();
-            WriteDiag(materialsCount, nodesWarmed, sw.ElapsedMilliseconds, timedOut, skippedByMarker: false);
-            Log.Info($"[PortShaderWarmup] Done (v{WarmupVersion}): {materialsCount} materials, {nodesWarmed} nodes in {sw.ElapsedMilliseconds}ms (timedOut={timedOut})");
-        }
-        catch (Exception ex)
-        {
-            try { host?.QueueFree(); } catch { }
-            WriteMarker();
-            WriteDiag(materialsCount, nodesWarmed, sw.ElapsedMilliseconds, timedOut, skippedByMarker: false);
-            GD.PrintErr($"[PortShaderWarmup] Error: {ex.Message}");
-        }
-    }
+			_totalTransitionWarmed += warmedThisCall;
+			FlushWarmedPaths();
+			WriteDiag(
+				warmedTotal: CountKnownWarmed(_lastTotalDiscovered),
+				totalDiscovered: Math.Max(_lastTotalDiscovered, _warmedPaths.Count),
+				sessionWarmed: _lastSessionWarmed,
+				elapsedMs: _lastElapsedMs,
+				complete: _lastComplete
+			);
 
-    private static Node? SpawnWarmupNode(Material mat, WarmupShape shape, ImageTexture tex)
-    {
-        try
-        {
-            return shape switch
-            {
-                WarmupShape.GpuParticles => new GpuParticles2D
-                {
-                    ProcessMaterial = mat,
-                    Amount = 1,
-                    Emitting = true,
-                    OneShot = false,
-                    Texture = tex,
-                    VisibilityRect = new Rect2(-32, -32, 64, 64)
-                },
-                WarmupShape.Sprite => new Sprite2D { Texture = tex, Material = mat },
-                WarmupShape.Line => new Line2D
-                {
-                    Points = new[] { Vector2.Zero, new Vector2(2f, 2f) },
-                    Width = 2f,
-                    Material = mat
-                },
-                WarmupShape.Polygon => new Polygon2D
-                {
-                    Polygon = new[] { Vector2.Zero, new Vector2(2f, 0f), new Vector2(0f, 2f) },
-                    Material = mat
-                },
-                WarmupShape.NinePatch => new NinePatchRect { Texture = tex, Size = new Vector2(4f, 4f), Material = mat },
-                _ => null
-            };
-        }
-        catch
-        {
-            return null;
-        }
-    }
+			if (warmedThisCall > 0)
+			{
+				Log.Info($"[PortShaderWarmup] Transition pre-warmed {warmedThisCall}/{candidates.Count} asset(s) in {sw.ElapsedMilliseconds}ms (budget={budgetMs}ms)");
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn($"[PortShaderWarmup] Transition pre-warm error: {ex.Message}");
+		}
+		finally
+		{
+			SafeQueueFree(host);
+			_stepBusy = false;
+			_transitionDepth = Math.Max(0, _transitionDepth - 1);
+		}
+	}
 
-    private static async Task<List<Material>> CollectMaterialsAsync(SceneTree tree, Stopwatch sw)
-    {
-        var unique = new Dictionary<string, Material>(StringComparer.Ordinal);
-        var matPaths = new List<string>();
-        CollectPaths("res://shaders", matPaths, false);
-        CollectPaths("res://materials", matPaths, false);
-        for (int i = 0; i < matPaths.Count; i++)
-        {
-            if (sw.ElapsedMilliseconds >= MaxWarmupMs)
-                break;
-            long fileStartMs = sw.ElapsedMilliseconds;
-            LoadAndAdd(matPaths[i], unique);
-            long fileMs = sw.ElapsedMilliseconds - fileStartMs;
-            if ((i + 1) % YieldEvery == 0)
-            {
-                await YieldFrames(tree, fileMs > SlowFileMs ? 4 : 2);
-            }
-        }
+	private static async Task RunBackgroundWarmupAsync(SceneTree tree)
+	{
+		var sw = Stopwatch.StartNew();
+		int sessionWarmed = 0;
+		int totalDiscovered = 0;
+		bool complete = false;
+		Node2D? host = null;
 
-        // Scan only res://scenes/vfx with CacheMode.Ignore so scenes aren't pinned in RAM
-        var vfxPaths = new List<string>();
-        CollectPaths("res://scenes/vfx", vfxPaths, true);
-        for (int i = 0; i < vfxPaths.Count; i++)
-        {
-            if (sw.ElapsedMilliseconds >= MaxWarmupMs)
-                break;
-            long fileStartMs = sw.ElapsedMilliseconds;
-            try
-            {
-                var packed = ResourceLoader.Load<PackedScene>(vfxPaths[i], null, ResourceLoader.CacheMode.Ignore);
-                if (packed != null)
-                    ExtractFromScene(packed, unique);
-            }
-            catch { }
-            long fileMs = sw.ElapsedMilliseconds - fileStartMs;
-            if ((i + 1) % YieldEvery == 0)
-            {
-                await YieldFrames(tree, fileMs > SlowFileMs ? 4 : 2);
-            }
-        }
+		try
+		{
+			await YieldFrames(tree, InitialDelayFrames);
+			await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
-        return unique.Values.ToList();
-    }
+			var allTargets = DiscoverAllWarmupTargets();
+			totalDiscovered = allTargets.Count + 1; // +1 for CanvasItemMaterial blend/light matrix
+			_lastTotalDiscovered = totalDiscovered;
 
-    private static void TryAdd(Dictionary<string, Material> unique, Material mat)
-    {
-        try
-        {
-            string? key;
-            if (mat is ShaderMaterial sm && sm.Shader != null)
-            {
-                if (!string.IsNullOrEmpty(sm.Shader.ResourcePath))
-                {
-                    key = $"shader#{sm.Shader.ResourcePath}";
-                }
-                else
-                {
-                    string code = sm.Shader.Code;
-                    if (string.IsNullOrEmpty(code))
-                        return;
-                    key = $"shader_code#{Fnv1a64(code):x16}";
-                }
-            }
-            else if (mat is CanvasItemMaterial cm)
-            {
-                key = $"canvas#{(int)cm.BlendMode}#{(int)cm.LightMode}";
-            }
-            else if (mat is ParticleProcessMaterial ppm)
-            {
-                key = string.Format(
-                    CultureInfo.InvariantCulture,
-                    "ppm#{0}#{1}#{2}#{3}#{4}#{5}",
-                    (int)ppm.CollisionMode,
-                    ppm.TurbulenceEnabled ? 1 : 0,
-                    (int)ppm.SubEmitterMode,
-                    ppm.AttractorInteractionEnabled ? 1 : 0,
-                    ppm.ColorRamp != null ? 1 : 0,
-                    ppm.AlphaCurve != null ? 1 : 0
-                );
-            }
-            else
-            {
-                if (string.IsNullOrEmpty(mat.ResourcePath))
-                    return;
-                key = $"mat#{mat.ResourcePath}";
-            }
+			var pending = new List<string>(allTargets.Count + 1);
+			if (!_warmedPaths.Contains(CanvasMatrixKey))
+			{
+				pending.Add(CanvasMatrixKey);
+			}
+			foreach (string p in allTargets)
+			{
+				if (!_warmedPaths.Contains(p))
+				{
+					pending.Add(p);
+				}
+			}
 
-            unique.TryAdd(key, mat);
-        }
-        catch { }
-    }
+			if (pending.Count == 0)
+			{
+				complete = true;
+				_lastComplete = true;
+				_lastSessionWarmed = 0;
+				_lastElapsedMs = sw.ElapsedMilliseconds;
+				WriteDiag(totalDiscovered, totalDiscovered, sessionWarmed: 0, sw.ElapsedMilliseconds, complete: true);
+				Log.Info($"[PortShaderWarmup] All {totalDiscovered} targets already warmed (v{WarmupVersion}, resumable progress complete).");
+				return;
+			}
 
-    private static ulong Fnv1a64(string text)
-    {
-        ulong hash = 14695981039346656037UL;
-        for (int i = 0; i < text.Length; i++)
-        {
-            char c = text[i];
-            hash ^= (byte)(c & 0xFF);
-            hash *= 1099511628211UL;
-            hash ^= (byte)((c >> 8) & 0xFF);
-            hash *= 1099511628211UL;
-        }
-        return hash;
-    }
+			Log.Info($"[PortShaderWarmup] Resuming background warmup (v{WarmupVersion}): {pending.Count} remaining out of {totalDiscovered} total targets.");
+			EnsureFallbackResources();
 
-    private static void CollectPaths(string dirPath, List<string> outPaths, bool scenesOnly)
-    {
-        try
-        {
-            using var dir = DirAccess.Open(dirPath);
-            if (dir == null) return;
-            dir.ListDirBegin();
-            string fn;
-            while ((fn = dir.GetNext()) != "")
-            {
-                if (fn == "." || fn == "..") continue;
-                string full = $"{dirPath}/{fn}";
-                if (dir.CurrentIsDir())
-                {
-                    if (fn != "debug") CollectPaths(full, outPaths, scenesOnly);
-                    continue;
-                }
-                string clean = fn.Replace(".remap", "");
-                if (scenesOnly)
-                {
-                    if (clean.EndsWith(".tscn") && ResourceLoader.Exists($"{dirPath}/{clean}"))
-                        outPaths.Add($"{dirPath}/{clean}");
-                }
-                else if (clean.EndsWith(".tres") || clean.EndsWith(".gdshader") || clean.EndsWith(".material"))
-                {
-                    outPaths.Add($"{dirPath}/{clean}");
-                }
-            }
-            dir.ListDirEnd();
-        }
-        catch { }
-    }
+			long sessionStartMs = sw.ElapsedMilliseconds;
+			long lastFlushMs = sessionStartMs;
+			int processedInSession = 0;
 
-    private static void LoadAndAdd(string path, Dictionary<string, Material> unique)
-    {
-        try
-        {
-            if (!ResourceLoader.Exists(path)) return;
-            Material? mat = null;
-            if (path.EndsWith(".tres"))
-            {
-                mat = ResourceLoader.Load(path, "Material", ResourceLoader.CacheMode.Reuse) as Material;
-                if (mat == null && ResourceLoader.Load(path, "Shader", ResourceLoader.CacheMode.Reuse) is Shader sh)
-                    mat = new ShaderMaterial { Shader = sh };
-            }
-            else
-            {
-                var res = ResourceLoader.Load(path, null, ResourceLoader.CacheMode.Reuse);
-                if (res is Material m) mat = m;
-                else if (res is Shader s) mat = new ShaderMaterial { Shader = s };
-            }
-            if (mat != null) TryAdd(unique, mat);
-        }
-        catch { }
-    }
+			for (int i = 0; i < pending.Count; i++)
+			{
+				// Pause cleanly whenever a room/run transition pre-warm needs exclusive access.
+				while (_transitionDepth > 0 || _stepBusy)
+				{
+					await YieldFrames(tree, 5);
+				}
 
-    private static void ExtractFromScene(PackedScene packed, Dictionary<string, Material> unique)
-    {
-        var state = packed.GetState();
-        for (int n = 0; n < state.GetNodeCount(); n++)
-        {
-            for (int p = 0; p < state.GetNodePropertyCount(n); p++)
-            {
-                string pn = state.GetNodePropertyName(n, p).ToString();
-                if (pn != "material" && pn != "process_material" && pn != "surface_material_override/0") continue;
-                try
-                {
-                    var val = state.GetNodePropertyValue(n, p);
-                    if (val.Obj is Material m) TryAdd(unique, m);
-                    else if (val.Obj is Shader s) TryAdd(unique, new ShaderMaterial { Shader = s });
-                }
-                catch { }
-            }
-        }
-    }
+				if (sw.ElapsedMilliseconds - sessionStartMs >= BackgroundSessionBudgetMs)
+				{
+					Log.Info($"[PortShaderWarmup] Background session budget ({BackgroundSessionBudgetMs}ms) reached; saving progress to resume on next launch.");
+					break;
+				}
+
+				string target = pending[i];
+				if (_warmedPaths.Contains(target))
+				{
+					processedInSession++;
+					continue;
+				}
+
+				_stepBusy = true;
+				try
+				{
+					if (host == null || !GodotObject.IsInstanceValid(host))
+					{
+						host = CreateHiddenHost(tree);
+					}
+
+					if (target == CanvasMatrixKey)
+					{
+						await WarmupCanvasBlendMatrixAsync(tree, host, sw);
+						MarkWarmed(CanvasMatrixKey);
+						sessionWarmed++;
+					}
+					else
+					{
+						Resource? res = LoadForBackground(target);
+						if (res != null)
+						{
+							bool rendered = await WarmupResourceAsync(tree, host, res, target, restFrames: 3, slowExtraFrames: 4, sw);
+							if (rendered)
+							{
+								sessionWarmed++;
+							}
+						}
+						MarkWarmed(target);
+					}
+					processedInSession++;
+				}
+				catch (Exception ex)
+				{
+					Log.Warn($"[PortShaderWarmup] Background warmup skipped {target}: {ex.Message}");
+					MarkWarmed(target);
+					processedInSession++;
+				}
+				finally
+				{
+					_stepBusy = false;
+				}
+
+				// Yield 1 extra frame even for skipped non-visual scenes so scanning stays 60 fps smooth.
+				await YieldFrames(tree, 1);
+
+				long nowMs = sw.ElapsedMilliseconds;
+				if (nowMs - lastFlushMs >= ProgressFlushIntervalMs)
+				{
+					FlushWarmedPaths();
+					lastFlushMs = nowMs;
+					int currentWarmed = CountTargetsWarmed(allTargets);
+					_lastSessionWarmed = sessionWarmed;
+					_lastElapsedMs = nowMs;
+					_lastComplete = currentWarmed >= totalDiscovered;
+					WriteDiag(currentWarmed, totalDiscovered, sessionWarmed, nowMs, _lastComplete);
+				}
+			}
+
+			SafeQueueFree(host);
+			host = null;
+			FlushWarmedPaths();
+
+			int finalWarmed = CountTargetsWarmed(allTargets);
+			complete = finalWarmed >= totalDiscovered;
+			_lastSessionWarmed = sessionWarmed;
+			_lastElapsedMs = sw.ElapsedMilliseconds;
+			_lastComplete = complete;
+			WriteDiag(finalWarmed, totalDiscovered, sessionWarmed, sw.ElapsedMilliseconds, complete);
+			Log.Info($"[PortShaderWarmup] Session finished (v{WarmupVersion}): warmed_total={finalWarmed}/{totalDiscovered}, session_warmed={sessionWarmed}, processed={processedInSession}, elapsed={sw.ElapsedMilliseconds}ms, complete={complete}");
+		}
+		catch (Exception ex)
+		{
+			SafeQueueFree(host);
+			_stepBusy = false;
+			FlushWarmedPaths();
+			_lastSessionWarmed = sessionWarmed;
+			_lastElapsedMs = sw.ElapsedMilliseconds;
+			_lastComplete = complete;
+			WriteDiag(CountKnownWarmed(totalDiscovered), totalDiscovered, sessionWarmed, sw.ElapsedMilliseconds, complete);
+			GD.PrintErr($"[PortShaderWarmup] Background error: {ex.Message}");
+		}
+	}
+
+	private static async Task WarmupCanvasBlendMatrixAsync(SceneTree tree, Node2D host, Stopwatch sw)
+	{
+		EnsureFallbackResources();
+		var container = new Node2D { Name = "WarmupCanvasMatrix" };
+		foreach (CanvasItemMaterial.BlendModeEnum bm in Enum.GetValues<CanvasItemMaterial.BlendModeEnum>())
+		{
+			foreach (CanvasItemMaterial.LightModeEnum lm in Enum.GetValues<CanvasItemMaterial.LightModeEnum>())
+			{
+				var mat = new CanvasItemMaterial { BlendMode = bm, LightMode = lm };
+				container.AddChild(new Sprite2D { Texture = _fallbackTex, Material = mat });
+				container.AddChild(new Line2D
+				{
+					Points = new[] { Vector2.Zero, new Vector2(4f, 4f) },
+					Width = 2f,
+					Material = mat,
+				});
+				container.AddChild(new Polygon2D
+				{
+					Polygon = new[] { Vector2.Zero, new Vector2(4f, 0f), new Vector2(0f, 4f) },
+					Material = mat,
+				});
+			}
+		}
+		await RenderAndReleaseAsync(tree, host, container, restFrames: 3, slowExtraFrames: 4, sw);
+	}
+
+	private static async Task<bool> WarmupResourceAsync(
+		SceneTree tree,
+		Node2D host,
+		Resource res,
+		string sourcePath,
+		int restFrames,
+		int slowExtraFrames,
+		Stopwatch sw)
+	{
+		EnsureFallbackResources();
+
+		Node2D? container = null;
+		if (res is PackedScene packed)
+		{
+			container = BuildPureVisualSceneClone(packed, sourcePath);
+			if (container == null)
+			{
+				return false;
+			}
+		}
+		else if (res is Material mat)
+		{
+			container = BuildMaterialWarmupContainer(mat);
+		}
+		else if (res is Shader shader)
+		{
+			container = BuildMaterialWarmupContainer(new ShaderMaterial { Shader = shader });
+		}
+
+		if (container == null)
+		{
+			return false;
+		}
+
+		await RenderAndReleaseAsync(tree, host, container, restFrames, slowExtraFrames, sw);
+		return true;
+	}
+
+	private static async Task RenderAndReleaseAsync(
+		SceneTree tree,
+		Node2D host,
+		Node node,
+		int restFrames,
+		int slowExtraFrames,
+		Stopwatch sw)
+	{
+		long startMs = sw.ElapsedMilliseconds;
+		host.AddChild(node);
+		await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+		long firstFrameMs = sw.ElapsedMilliseconds - startMs;
+
+		int remaining = Math.Max(0, restFrames - 1);
+		if (remaining > 0)
+		{
+			await YieldFrames(tree, remaining);
+		}
+		if (slowExtraFrames > 0 && firstFrameMs > SlowFrameMs)
+		{
+			await YieldFrames(tree, slowExtraFrames);
+		}
+
+		SafeQueueFree(node);
+	}
+
+	private static Node2D BuildMaterialWarmupContainer(Material mat)
+	{
+		EnsureFallbackResources();
+		var container = new Node2D();
+		if (mat is ParticleProcessMaterial || (mat is ShaderMaterial psm && psm.Shader?.GetMode() == Shader.Mode.Particles))
+		{
+			container.AddChild(new GpuParticles2D
+			{
+				ProcessMaterial = mat,
+				Texture = _fallbackTex,
+				Amount = 1,
+				Emitting = true,
+				OneShot = false,
+				VisibilityRect = new Rect2(-64, -64, 128, 128),
+			});
+			container.AddChild(new GpuParticles2D
+			{
+				ProcessMaterial = mat,
+				Texture = _fallbackTex,
+				TrailEnabled = true,
+				TrailSections = 4,
+				TrailSectionSubdivisions = 2,
+				Amount = 1,
+				Emitting = true,
+				OneShot = false,
+				VisibilityRect = new Rect2(-64, -64, 128, 128),
+			});
+		}
+		else
+		{
+			container.AddChild(new Sprite2D { Texture = _fallbackTex, Material = mat });
+			container.AddChild(new ColorRect { Size = new Vector2(8f, 8f), Material = mat });
+			container.AddChild(new Line2D
+			{
+				Points = new[] { Vector2.Zero, new Vector2(8f, 8f) },
+				Width = 4f,
+				Material = mat,
+			});
+			container.AddChild(new Polygon2D
+			{
+				Polygon = new[] { Vector2.Zero, new Vector2(8f, 0f), new Vector2(0f, 8f) },
+				Material = mat,
+			});
+			container.AddChild(new MeshInstance2D
+			{
+				Mesh = _fallbackQuadMesh,
+				Texture = _fallbackTex,
+				Material = mat,
+			});
+			container.AddChild(new NinePatchRect { Texture = _fallbackTex, Size = new Vector2(8f, 8f), Material = mat });
+		}
+		return container;
+	}
+
+	/// <summary>
+	/// Builds a pure-visual Node2D tree from PackedScene.GetState() with zero scripts and zero
+	/// non-visual side effects. Returns null if the scene has no shaders/materials/particles/
+	/// SubViewports/BackBufferCopy/CanvasGroup worth warming up.
+	/// </summary>
+	private static Node2D? BuildPureVisualSceneClone(PackedScene packed, string sourcePath)
+	{
+		EnsureFallbackResources();
+		var root = new Node2D { Name = "WarmupSceneClone" };
+		var ctx = new CloneBuildContext(root, _fallbackTex!, _fallbackQuadMesh!);
+		if (!string.IsNullOrEmpty(sourcePath))
+		{
+			ctx.VisitedScenes.Add(sourcePath);
+		}
+
+		try
+		{
+			SceneState? state = packed.GetState();
+			if (state != null)
+			{
+				PopulateFromSceneState(state, ctx, depth: 0, inheritedSubViewport: null, inheritedParentMaterial: null);
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn($"[PortShaderWarmup] SceneState parse error ({sourcePath}): {ex.Message}");
+		}
+
+		if (!ctx.HasInterestingVisual || ctx.VisualNodeCount == 0)
+		{
+			root.Free();
+			return null;
+		}
+		return root;
+	}
+
+	private static void PopulateFromSceneState(
+		SceneState state,
+		CloneBuildContext ctx,
+		int depth,
+		SubViewportSpec? inheritedSubViewport,
+		Material? inheritedParentMaterial)
+	{
+		if (depth > MaxSceneRecursionDepth || ctx.VisualNodeCount >= MaxVisualNodesPerScene)
+		{
+			return;
+		}
+
+		// Recurse into inherited base scene first if present.
+		SceneState? baseState = state.GetBaseSceneState();
+		if (baseState != null)
+		{
+			PopulateFromSceneState(baseState, ctx, depth + 1, inheritedSubViewport, inheritedParentMaterial);
+		}
+
+		int nodeCount = state.GetNodeCount();
+		if (nodeCount <= 0)
+		{
+			return;
+		}
+
+		var subViewportsByPath = new Dictionary<string, SubViewportSpec>(StringComparer.Ordinal);
+		var materialsByPath = new Dictionary<string, Material>(StringComparer.Ordinal);
+
+		for (int n = 0; n < nodeCount && ctx.VisualNodeCount < MaxVisualNodesPerScene; n++)
+		{
+			string nodePath = NormalizeSceneNodePath(state.GetNodePath(n).ToString());
+			string nodeType = state.GetNodeType(n).ToString();
+
+			// Collect properties on node n while explicitly ignoring any "script" property.
+			Dictionary<string, Variant>? props = null;
+			int propCount = state.GetNodePropertyCount(n);
+			for (int p = 0; p < propCount; p++)
+			{
+				string propName = state.GetNodePropertyName(n, p).ToString();
+				if (propName == "script")
+				{
+					continue;
+				}
+				if (!IsRelevantVisualProperty(propName))
+				{
+					continue;
+				}
+				try
+				{
+					props ??= new Dictionary<string, Variant>(StringComparer.Ordinal);
+					props[propName] = state.GetNodePropertyValue(n, p);
+				}
+				catch { }
+			}
+
+			Material? nodeMat = GetMaterialProp(props, "material");
+			if (nodeMat != null)
+			{
+				materialsByPath[nodePath] = nodeMat;
+			}
+
+			SubViewportSpec? activeSubViewport = FindAncestorSubViewport(nodePath, subViewportsByPath) ?? inheritedSubViewport;
+
+			if (nodeType == "SubViewport")
+			{
+				var svSpec = new SubViewportSpec
+				{
+					TransparentBg = GetBoolProp(props, "transparent_bg", false),
+					UseHdr2D = GetBoolProp(props, "use_hdr_2d", false),
+				};
+				subViewportsByPath[nodePath] = svSpec;
+				ctx.HasInterestingVisual = true;
+				continue;
+			}
+
+			// Handle nested PackedScene instances (with cycle & depth guards).
+			PackedScene? nested = null;
+			try
+			{
+				nested = state.GetNodeInstance(n);
+			}
+			catch { }
+
+			if (nested != null && depth < MaxSceneRecursionDepth)
+			{
+				string nestedPath = nested.ResourcePath ?? string.Empty;
+				bool canEnter = string.IsNullOrEmpty(nestedPath) || ctx.VisitedScenes.Add(nestedPath);
+				if (canEnter)
+				{
+					Material? parentMatForNested = nodeMat ?? FindAncestorMaterial(nodePath, materialsByPath) ?? inheritedParentMaterial;
+					SceneState? nestedState = nested.GetState();
+					if (nestedState != null)
+					{
+						PopulateFromSceneState(nestedState, ctx, depth + 1, activeSubViewport, parentMatForNested);
+					}
+				}
+				continue;
+			}
+
+			if (SkippedNodeTypes.Contains(nodeType))
+			{
+				continue;
+			}
+
+			bool useParentMat = GetBoolProp(props, "use_parent_material", false);
+			Material? effectiveMat = nodeMat ?? (useParentMat ? (FindAncestorMaterial(nodePath, materialsByPath) ?? inheritedParentMaterial) : null);
+			Material? processMat = GetMaterialProp(props, "process_material");
+
+			bool nodeIsInteresting =
+				effectiveMat != null
+				|| processMat != null
+				|| nodeType == "GPUParticles2D"
+				|| nodeType == "CPUParticles2D"
+				|| nodeType == "CanvasGroup"
+				|| nodeType == "BackBufferCopy"
+				|| activeSubViewport != null;
+
+			if (!nodeIsInteresting)
+			{
+				continue;
+			}
+
+			Node? clone = CreateVisualCloneNode(nodeType, props, effectiveMat, processMat, activeSubViewport, ctx);
+			if (clone == null)
+			{
+				continue;
+			}
+
+			Node parent = ctx.GetOrCreateTargetParent(activeSubViewport);
+			parent.AddChild(clone);
+			ctx.VisualNodeCount++;
+			ctx.HasInterestingVisual = true;
+		}
+	}
+
+	private static Node? CreateVisualCloneNode(
+		string nodeType,
+		Dictionary<string, Variant>? props,
+		Material? effectiveMat,
+		Material? processMat,
+		SubViewportSpec? svSpec,
+		CloneBuildContext ctx)
+	{
+		bool trailEnabled = GetBoolProp(props, "trail_enabled", false);
+		int copyMode = GetIntProp(props, "copy_mode", (int)BackBufferCopy.CopyModeEnum.Rect);
+		int clipChildren = GetIntProp(props, "clip_children", (int)CanvasItem.ClipChildrenMode.Disabled);
+
+		string dedupeKey = string.Concat(
+			nodeType, "|",
+			MaterialKey(effectiveMat), "|",
+			MaterialKey(processMat), "|",
+			trailEnabled ? "T" : "F", "|",
+			svSpec?.Key ?? "root", "|",
+			nodeType == "BackBufferCopy" ? copyMode.ToString(CultureInfo.InvariantCulture) : "", "|",
+			clipChildren.ToString(CultureInfo.InvariantCulture)
+		);
+		if (!ctx.SceneNodeDedupe.Add(dedupeKey))
+		{
+			return null;
+		}
+
+		try
+		{
+			switch (nodeType)
+			{
+				case "GPUParticles2D":
+				{
+					var gp = new GpuParticles2D
+					{
+						ProcessMaterial = processMat,
+						Texture = GetTextureProp(props, "texture") ?? ctx.FallbackTex,
+						TrailEnabled = trailEnabled,
+						TrailSections = Math.Clamp(GetIntProp(props, "trail_sections", 8), 2, 16),
+						TrailSectionSubdivisions = Math.Clamp(GetIntProp(props, "trail_section_subdivisions", 4), 1, 8),
+						Amount = 1,
+						Emitting = true,
+						OneShot = false,
+						VisibilityRect = new Rect2(-64, -64, 128, 128),
+					};
+					double trailLife = GetDoubleProp(props, "trail_lifetime", 0.3);
+					if (trailLife > 0.01)
+					{
+						gp.TrailLifetime = Math.Min(trailLife, 1.0);
+					}
+					ApplyCommonCanvasProps(gp, props, effectiveMat);
+					return gp;
+				}
+				case "CPUParticles2D":
+				{
+					var cp = new CpuParticles2D
+					{
+						Texture = GetTextureProp(props, "texture") ?? ctx.FallbackTex,
+						Amount = 1,
+						Emitting = true,
+						OneShot = false,
+					};
+					ApplyCommonCanvasProps(cp, props, effectiveMat);
+					return cp;
+				}
+				case "Sprite2D":
+				{
+					var sp = new Sprite2D
+					{
+						Texture = GetTextureProp(props, "texture") ?? ctx.FallbackTex,
+					};
+					ApplyCommonCanvasProps(sp, props, effectiveMat);
+					return sp;
+				}
+				case "TextureRect":
+				{
+					var tr = new TextureRect
+					{
+						Texture = GetTextureProp(props, "texture") ?? ctx.FallbackTex,
+						Size = new Vector2(8f, 8f),
+					};
+					ApplyCommonCanvasProps(tr, props, effectiveMat);
+					return tr;
+				}
+				case "NinePatchRect":
+				{
+					var np = new NinePatchRect
+					{
+						Texture = GetTextureProp(props, "texture") ?? ctx.FallbackTex,
+						Size = new Vector2(8f, 8f),
+					};
+					ApplyCommonCanvasProps(np, props, effectiveMat);
+					return np;
+				}
+				case "ColorRect":
+				{
+					var cr = new ColorRect
+					{
+						Size = new Vector2(8f, 8f),
+						Color = GetColorProp(props, "color", Colors.White),
+					};
+					ApplyCommonCanvasProps(cr, props, effectiveMat);
+					return cr;
+				}
+				case "Polygon2D":
+				{
+					Vector2[] pts = GetVector2ArrayProp(props, "polygon");
+					if (pts.Length < 3)
+					{
+						pts = new[] { Vector2.Zero, new Vector2(8f, 0f), new Vector2(0f, 8f) };
+					}
+					var poly = new Polygon2D
+					{
+						Polygon = pts,
+						Texture = GetTextureProp(props, "texture"),
+					};
+					ApplyCommonCanvasProps(poly, props, effectiveMat);
+					return poly;
+				}
+				case "Line2D":
+				{
+					Vector2[] pts = GetVector2ArrayProp(props, "points");
+					if (pts.Length < 2)
+					{
+						pts = new[] { Vector2.Zero, new Vector2(8f, 8f) };
+					}
+					var line = new Line2D
+					{
+						Points = pts,
+						Width = (float)Math.Max(1.0, GetDoubleProp(props, "width", 4.0)),
+						Texture = GetTextureProp(props, "texture"),
+						TextureMode = (Line2D.LineTextureMode)GetIntProp(props, "texture_mode", 0),
+					};
+					ApplyCommonCanvasProps(line, props, effectiveMat);
+					return line;
+				}
+				case "MeshInstance2D":
+				{
+					var mi = new MeshInstance2D
+					{
+						Mesh = GetMeshProp(props, "mesh") ?? ctx.FallbackMesh,
+						Texture = GetTextureProp(props, "texture") ?? ctx.FallbackTex,
+					};
+					ApplyCommonCanvasProps(mi, props, effectiveMat);
+					return mi;
+				}
+				case "Panel":
+				{
+					var panel = new Panel { Size = new Vector2(8f, 8f) };
+					ApplyCommonCanvasProps(panel, props, effectiveMat);
+					return panel;
+				}
+				case "CanvasGroup":
+				{
+					var cg = new CanvasGroup
+					{
+						UseMipmaps = GetBoolProp(props, "use_mipmaps", false),
+					};
+					ApplyCommonCanvasProps(cg, props, effectiveMat);
+					// Add a tiny sprite child so CanvasGroup allocates & blits its offscreen surface.
+					cg.AddChild(new Sprite2D { Texture = ctx.FallbackTex });
+					return cg;
+				}
+				case "BackBufferCopy":
+				{
+					var bbc = new BackBufferCopy
+					{
+						CopyMode = (BackBufferCopy.CopyModeEnum)Math.Clamp(copyMode, 0, 2),
+						Rect = new Rect2(0f, 0f, 16f, 16f),
+					};
+					ApplyCommonCanvasProps(bbc, props, effectiveMat);
+					return bbc;
+				}
+				default:
+				{
+					// Any custom node type (e.g. SpineSprite / Control subclass) carrying a custom Material.
+					if (effectiveMat == null)
+					{
+						return null;
+					}
+					var fallback = new Sprite2D { Texture = ctx.FallbackTex };
+					ApplyCommonCanvasProps(fallback, props, effectiveMat);
+					return fallback;
+				}
+			}
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	private static void ApplyCommonCanvasProps(CanvasItem item, Dictionary<string, Variant>? props, Material? effectiveMat)
+	{
+		if (effectiveMat != null)
+		{
+			item.Material = effectiveMat;
+		}
+		// Never copy UseParentMaterial=true onto a flattened clone because effectiveMat is already resolved.
+		item.UseParentMaterial = false;
+		if (props == null)
+		{
+			return;
+		}
+		if (props.TryGetValue("light_mask", out Variant lm))
+		{
+			try { item.LightMask = lm.AsInt32(); } catch { }
+		}
+		if (props.TryGetValue("clip_children", out Variant cc))
+		{
+			try { item.ClipChildren = (CanvasItem.ClipChildrenMode)Math.Clamp(cc.AsInt32(), 0, 2); } catch { }
+		}
+		if (props.TryGetValue("self_modulate", out Variant sm))
+		{
+			try { item.SelfModulate = sm.AsColor(); } catch { }
+		}
+	}
+
+	private static bool IsRelevantVisualProperty(string name)
+	{
+		return name switch
+		{
+			"material" => true,
+			"process_material" => true,
+			"texture" => true,
+			"mesh" => true,
+			"polygon" => true,
+			"points" => true,
+			"width" => true,
+			"texture_mode" => true,
+			"color" => true,
+			"trail_enabled" => true,
+			"trail_sections" => true,
+			"trail_section_subdivisions" => true,
+			"trail_lifetime" => true,
+			"use_parent_material" => true,
+			"light_mask" => true,
+			"clip_children" => true,
+			"self_modulate" => true,
+			"copy_mode" => true,
+			"use_mipmaps" => true,
+			"transparent_bg" => true,
+			"use_hdr_2d" => true,
+			_ => false,
+		};
+	}
+
+	private static string NormalizeSceneNodePath(string raw)
+	{
+		if (string.IsNullOrEmpty(raw) || raw == ".")
+		{
+			return ".";
+		}
+		return raw.StartsWith("./", StringComparison.Ordinal) ? raw[2..] : raw;
+	}
+
+	private static SubViewportSpec? FindAncestorSubViewport(string nodePath, Dictionary<string, SubViewportSpec> subViewports)
+	{
+		if (subViewports.Count == 0 || nodePath == ".")
+		{
+			return null;
+		}
+		int slash = nodePath.LastIndexOf('/');
+		while (slash > 0)
+		{
+			string parent = nodePath[..slash];
+			if (subViewports.TryGetValue(parent, out SubViewportSpec? spec))
+			{
+				return spec;
+			}
+			slash = parent.LastIndexOf('/');
+		}
+		if (subViewports.TryGetValue(".", out SubViewportSpec? rootSpec))
+		{
+			return rootSpec;
+		}
+		return null;
+	}
+
+	private static Material? FindAncestorMaterial(string nodePath, Dictionary<string, Material> materials)
+	{
+		if (materials.Count == 0 || nodePath == ".")
+		{
+			return null;
+		}
+		int slash = nodePath.LastIndexOf('/');
+		while (slash > 0)
+		{
+			string parent = nodePath[..slash];
+			if (materials.TryGetValue(parent, out Material? mat))
+			{
+				return mat;
+			}
+			slash = parent.LastIndexOf('/');
+		}
+		if (materials.TryGetValue(".", out Material? rootMat))
+		{
+			return rootMat;
+		}
+		return null;
+	}
+
+	private static Material? GetMaterialProp(Dictionary<string, Variant>? props, string key)
+	{
+		if (props != null && props.TryGetValue(key, out Variant val))
+		{
+			if (val.Obj is Material m)
+			{
+				return m;
+			}
+			if (val.Obj is Shader s)
+			{
+				return new ShaderMaterial { Shader = s };
+			}
+		}
+		return null;
+	}
+
+	private static Texture2D? GetTextureProp(Dictionary<string, Variant>? props, string key)
+	{
+		if (props != null && props.TryGetValue(key, out Variant val) && val.Obj is Texture2D t)
+		{
+			return t;
+		}
+		return null;
+	}
+
+	private static Mesh? GetMeshProp(Dictionary<string, Variant>? props, string key)
+	{
+		if (props != null && props.TryGetValue(key, out Variant val) && val.Obj is Mesh m)
+		{
+			return m;
+		}
+		return null;
+	}
+
+	private static bool GetBoolProp(Dictionary<string, Variant>? props, string key, bool fallback)
+	{
+		if (props != null && props.TryGetValue(key, out Variant val))
+		{
+			try { return val.AsBool(); } catch { }
+		}
+		return fallback;
+	}
+
+	private static int GetIntProp(Dictionary<string, Variant>? props, string key, int fallback)
+	{
+		if (props != null && props.TryGetValue(key, out Variant val))
+		{
+			try { return val.AsInt32(); } catch { }
+		}
+		return fallback;
+	}
+
+	private static double GetDoubleProp(Dictionary<string, Variant>? props, string key, double fallback)
+	{
+		if (props != null && props.TryGetValue(key, out Variant val))
+		{
+			try { return val.AsDouble(); } catch { }
+		}
+		return fallback;
+	}
+
+	private static Color GetColorProp(Dictionary<string, Variant>? props, string key, Color fallback)
+	{
+		if (props != null && props.TryGetValue(key, out Variant val))
+		{
+			try { return val.AsColor(); } catch { }
+		}
+		return fallback;
+	}
+
+	private static Vector2[] GetVector2ArrayProp(Dictionary<string, Variant>? props, string key)
+	{
+		if (props != null && props.TryGetValue(key, out Variant val))
+		{
+			try
+			{
+				Vector2[] arr = val.AsVector2Array();
+				if (arr != null)
+				{
+					return arr;
+				}
+			}
+			catch { }
+		}
+		return Array.Empty<Vector2>();
+	}
+
+	private static string MaterialKey(Material? mat)
+	{
+		if (mat == null)
+		{
+			return "none";
+		}
+		try
+		{
+			if (mat is ShaderMaterial sm && sm.Shader != null)
+			{
+				if (!string.IsNullOrEmpty(sm.Shader.ResourcePath))
+				{
+					return $"sh:{sm.Shader.ResourcePath}";
+				}
+				string code = sm.Shader.Code;
+				if (!string.IsNullOrEmpty(code))
+				{
+					return $"shc:{Fnv1a64(code):x16}";
+				}
+			}
+			if (mat is CanvasItemMaterial cm)
+			{
+				return $"cm:{(int)cm.BlendMode}:{(int)cm.LightMode}";
+			}
+			if (mat is ParticleProcessMaterial ppm)
+			{
+				return string.Format(
+					CultureInfo.InvariantCulture,
+					"ppm:{0}:{1}:{2}:{3}:{4}:{5}",
+					(int)ppm.CollisionMode,
+					ppm.TurbulenceEnabled ? 1 : 0,
+					(int)ppm.SubEmitterMode,
+					ppm.AttractorInteractionEnabled ? 1 : 0,
+					ppm.ColorRamp != null ? 1 : 0,
+					ppm.AlphaCurve != null ? 1 : 0
+				);
+			}
+			if (!string.IsNullOrEmpty(mat.ResourcePath))
+			{
+				return $"mat:{mat.ResourcePath}";
+			}
+		}
+		catch { }
+		return $"obj:{mat.GetType().Name}";
+	}
+
+	private static List<string> DiscoverAllWarmupTargets()
+	{
+		var ordered = new List<string>();
+		var seen = new HashSet<string>(StringComparer.Ordinal);
+
+		foreach (string dir in MaterialScanDirs)
+		{
+			CollectPaths(dir, ordered, seen, scenesOnly: false);
+		}
+		foreach (string dir in SceneScanDirs)
+		{
+			CollectPaths(dir, ordered, seen, scenesOnly: true);
+		}
+		return ordered;
+	}
+
+	private static void CollectPaths(string dirPath, List<string> outPaths, HashSet<string> seen, bool scenesOnly)
+	{
+		try
+		{
+			using DirAccess? dir = DirAccess.Open(dirPath);
+			if (dir == null)
+			{
+				return;
+			}
+			dir.ListDirBegin();
+			string fn;
+			while ((fn = dir.GetNext()) != "")
+			{
+				if (fn == "." || fn == "..")
+				{
+					continue;
+				}
+				string full = $"{dirPath}/{fn}";
+				if (dir.CurrentIsDir())
+				{
+					if (fn != "debug")
+					{
+						CollectPaths(full, outPaths, seen, scenesOnly);
+					}
+					continue;
+				}
+				string clean = NormalizeAssetPath($"{dirPath}/{fn}");
+				bool match = scenesOnly
+					? clean.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)
+					: (clean.EndsWith(".tres", StringComparison.OrdinalIgnoreCase)
+						|| clean.EndsWith(".gdshader", StringComparison.OrdinalIgnoreCase)
+						|| clean.EndsWith(".material", StringComparison.OrdinalIgnoreCase));
+				if (match && seen.Add(clean) && ResourceLoader.Exists(clean))
+				{
+					outPaths.Add(clean);
+				}
+			}
+			dir.ListDirEnd();
+		}
+		catch { }
+	}
+
+	private static string NormalizeAssetPath(string path)
+	{
+		return path.EndsWith(".remap", StringComparison.OrdinalIgnoreCase)
+			? path[..^".remap".Length]
+			: path;
+	}
+
+	private static bool IsWarmablePath(string path)
+	{
+		return path.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)
+			|| path.EndsWith(".tres", StringComparison.OrdinalIgnoreCase)
+			|| path.EndsWith(".gdshader", StringComparison.OrdinalIgnoreCase)
+			|| path.EndsWith(".material", StringComparison.OrdinalIgnoreCase);
+	}
+
+	private static Resource? TryGetCachedOrLoad(string path, IReadOnlySet<string> cachedKeys, bool reuseCache)
+	{
+		try
+		{
+			if (cachedKeys.Contains(path))
+			{
+				return PreloadManager.Cache.GetAsset<Resource>(path);
+			}
+		}
+		catch { }
+		try
+		{
+			if (!ResourceLoader.Exists(path))
+			{
+				return null;
+			}
+			var mode = reuseCache ? ResourceLoader.CacheMode.Reuse : ResourceLoader.CacheMode.Ignore;
+			return ResourceLoader.Load<Resource>(path, null, mode);
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	private static Resource? LoadForBackground(string path)
+	{
+		try
+		{
+			if (!ResourceLoader.Exists(path))
+			{
+				return null;
+			}
+			// Load scenes with CacheMode.Ignore so background warmup does not pin hundreds of scenes in RAM.
+			var mode = path.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)
+				? ResourceLoader.CacheMode.Ignore
+				: ResourceLoader.CacheMode.Reuse;
+			return ResourceLoader.Load<Resource>(path, null, mode);
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	private static Node2D CreateHiddenHost(SceneTree tree)
+	{
+		var host = new Node2D
+		{
+			Name = "PortShaderWarmupHost",
+			Position = new Vector2(4f, 4f),
+			Modulate = new Color(1f, 1f, 1f, 0.01f),
+			ZIndex = -4096,
+		};
+		tree.Root.AddChild(host);
+		tree.Root.MoveChild(host, 0);
+		return host;
+	}
+
+	private static void EnsureFallbackResources()
+	{
+		if (_fallbackTex == null)
+		{
+			var img = Image.CreateEmpty(2, 2, false, Image.Format.Rgba8);
+			img.Fill(Colors.White);
+			_fallbackTex = ImageTexture.CreateFromImage(img);
+		}
+		_fallbackQuadMesh ??= new QuadMesh { Size = new Vector2(8f, 8f) };
+	}
+
+	private static void SafeQueueFree(Node? node)
+	{
+		try
+		{
+			if (node != null && GodotObject.IsInstanceValid(node))
+			{
+				node.QueueFree();
+			}
+		}
+		catch { }
+	}
+
+	private static void EnsureWarmedSetLoaded()
+	{
+		if (_warmedLoaded)
+		{
+			return;
+		}
+		_warmedLoaded = true;
+		try
+		{
+			string path = GetProgressFilePath();
+			if (!File.Exists(path))
+			{
+				return;
+			}
+			foreach (string rawLine in File.ReadAllLines(path))
+			{
+				string line = rawLine.Trim();
+				if (!string.IsNullOrEmpty(line))
+				{
+					_warmedPaths.Add(line);
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn($"[PortShaderWarmup] Failed to load {ProgressFileName}: {ex.Message}");
+		}
+	}
+
+	private static void MarkWarmed(string key)
+	{
+		if (_warmedPaths.Add(key))
+		{
+			_warmedDirty = true;
+		}
+	}
+
+	private static void FlushWarmedPaths()
+	{
+		if (!_warmedDirty)
+		{
+			return;
+		}
+		try
+		{
+			string path = GetProgressFilePath();
+			string tmp = path + ".tmp";
+			var sorted = _warmedPaths.OrderBy(static s => s, StringComparer.Ordinal).ToArray();
+			File.WriteAllLines(tmp, sorted);
+			File.Move(tmp, path, overwrite: true);
+			_warmedDirty = false;
+		}
+		catch (Exception ex)
+		{
+			Log.Warn($"[PortShaderWarmup] Failed to save {ProgressFileName}: {ex.Message}");
+		}
+	}
+
+	private static string GetProgressFilePath()
+	{
+		return Path.Combine(OS.GetUserDataDir(), ProgressFileName);
+	}
+
+	private static int CountTargetsWarmed(List<string> allTargets)
+	{
+		int count = _warmedPaths.Contains(CanvasMatrixKey) ? 1 : 0;
+		for (int i = 0; i < allTargets.Count; i++)
+		{
+			if (_warmedPaths.Contains(allTargets[i]))
+			{
+				count++;
+			}
+		}
+		return count;
+	}
+
+	private static int CountKnownWarmed(int totalDiscovered)
+	{
+		return totalDiscovered > 0 ? Math.Min(_warmedPaths.Count, totalDiscovered) : _warmedPaths.Count;
+	}
+
+	private static void WriteDiag(int warmedTotal, int totalDiscovered, int sessionWarmed, long elapsedMs, bool complete)
+	{
+		try
+		{
+			string safeSummary = "unavailable";
+			try
+			{
+				Vector2I winSize = DisplayServer.WindowGetSize();
+				Rect2I safeArea = DisplayServer.GetDisplaySafeArea();
+				safeSummary = string.Format(
+					CultureInfo.InvariantCulture,
+					"win={0}x{1} safe=({2},{3},{4},{5})",
+					winSize.X, winSize.Y,
+					safeArea.Position.X, safeArea.Position.Y, safeArea.Size.X, safeArea.Size.Y
+				);
+			}
+			catch { }
+
+			string diagPath = Path.Combine(OS.GetUserDataDir(), "port_diag.txt");
+			string content = string.Format(
+				CultureInfo.InvariantCulture,
+				"utc={0:O}\nwarmup_version={1}\nwarmed_total={2}/{3}\nsession_warmed={4}\ntransition_warmed={5}\nelapsed_ms={6}\ncomplete={7}\nsafe_area={8}\n",
+				DateTime.UtcNow,
+				WarmupVersion,
+				warmedTotal,
+				totalDiscovered,
+				sessionWarmed,
+				_totalTransitionWarmed,
+				elapsedMs,
+				complete,
+				safeSummary
+			);
+			File.WriteAllText(diagPath, content);
+		}
+		catch { }
+	}
+
+	private static async Task YieldFrames(SceneTree tree, int count)
+	{
+		for (int i = 0; i < count; i++)
+		{
+			await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+		}
+	}
+
+	private static ulong Fnv1a64(string text)
+	{
+		ulong hash = 14695981039346656037UL;
+		for (int i = 0; i < text.Length; i++)
+		{
+			char c = text[i];
+			hash ^= (byte)(c & 0xFF);
+			hash *= 1099511628211UL;
+			hash ^= (byte)((c >> 8) & 0xFF);
+			hash *= 1099511628211UL;
+		}
+		return hash;
+	}
 }
