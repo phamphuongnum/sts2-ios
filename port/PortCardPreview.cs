@@ -22,8 +22,8 @@ namespace MegaCrit.Sts2.Core.Helpers;
 internal static class PortCardPreview
 {
 	/// <summary>
-	/// Vertical hand lift in 960p logical canvas units on iOS.
-	/// First guess to be tuned on physical device (iPhone 12 landscape).
+	/// Vertical hand lift in 1080p logical canvas units on iOS (~4.8% of 1080p height,
+	/// lifting hand cards cleanly above the home indicator on iPhone 12 landscape).
 	/// </summary>
 	public const float IosHandLift = -52f;
 

@@ -567,7 +567,7 @@ public class NGame : Control
 		if (OS.HasFeature("ios") || OS.GetName() == "iOS") { // [PORT]
 			DisplayServer.ScreenSetOrientation(DisplayServer.ScreenOrientation.SensorLandscape); // [PORT]
 			_window.ContentScaleFactor = 1.0f;
-			_window.ContentScaleSize = new Vector2I(1680, 960);
+			_window.ContentScaleSize = new Vector2I(1680, 1080); // [PORT]
 			Engine.MaxFps = 60;
 			PortParticleTuner.Attach(GetTree());
 			PortSafeArea.Attach(_window); // [PORT]
@@ -794,7 +794,7 @@ public class NGame : Control
 	{
 		bool flag = false;
 		SettingsSave settingsSave = SaveManager.Instance.SettingsSave;
-        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { settingsSave.AspectRatioSetting = AspectRatioSetting.Auto; settingsSave.Msaa = 0; _window.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand; _window.ContentScaleFactor = 1.0f; _window.ContentScaleSize = new Vector2I(1680, 960); _window.Msaa2D = Viewport.Msaa.Disabled; _window.Msaa3D = Viewport.Msaa.Disabled; Callable.From(() => PortSafeArea.Apply(_window)).CallDeferred(); } // [PORT]
+        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { settingsSave.AspectRatioSetting = AspectRatioSetting.Auto; settingsSave.Msaa = 0; _window.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand; _window.ContentScaleFactor = 1.0f; _window.ContentScaleSize = new Vector2I(1680, 1080); _window.Msaa2D = Viewport.Msaa.Disabled; _window.Msaa3D = Viewport.Msaa.Disabled; Callable.From(() => PortSafeArea.Apply(_window)).CallDeferred(); } // [PORT]
 		if (settingsSave.TargetDisplay == -1)
 		{
 			Log.Info("First time setup for display settings...");
