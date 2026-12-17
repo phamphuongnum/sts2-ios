@@ -572,7 +572,7 @@ public class NGame : Control
 			PortParticleTuner.Attach(GetTree());
 			PortSafeArea.Attach(_window); // [PORT]
 			PortFpsOverlay.Attach(_window); // [PORT]
-			GetTree().ProcessFrame += () => { double now = Time.GetTicksMsec(); PortFrameGovernor.Update(now); PortSafeArea.Poll(now); PortFpsOverlay.Update(now); /* PortGcPacer.Update(now); keep DISABLED until tested on device: forced blocking GCs + NoGCRegion risk jetsam/hitches */ };
+			GetTree().ProcessFrame += () => { double now = Time.GetTicksMsec(); PortFrameGovernor.Update(now); PortSafeArea.Poll(now); PortFpsOverlay.Update(now); }; // [PORT]
 		}
 		_window.Connect(Viewport.SignalName.SizeChanged, Callable.From(OnWindowChange));
 		this.RemoveChildSafely(WorldEnvironment);
