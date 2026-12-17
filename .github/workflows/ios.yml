@@ -165,6 +165,7 @@ jobs:
             -c ExportRelease \
             -r ios-arm64 \
             -p:GodotTargetPlatform=ios \
+            -p:Sts2IosSlim=true \
             -p:PublishAot=true \
             -p:StripSymbols=true \
             -p:TrimmerSingleWarn=false \

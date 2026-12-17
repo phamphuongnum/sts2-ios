@@ -6,8 +6,10 @@ using System.Threading.Tasks;
 using Godot;
 using Godot.Collections;
 using MegaCrit.Sts2.Core.Logging;
+#if !STS2_IOS_SLIM // [PORT]
 using SharpGen.Runtime;
 using Vortice.DXGI;
+#endif // [PORT]
 
 namespace MegaCrit.Sts2.Core.Debug;
 
@@ -209,6 +211,7 @@ public static class OsDebugInfo
 		handler.AppendLiteral("Rendering device name: ");
 		handler.AppendFormatted(renderingDevice?.GetDeviceName() ?? "N/A (headless)");
 		stringBuilder30.AppendLine(ref handler);
+#if !STS2_IOS_SLIM // [PORT]
 		if (DXGI.CreateDXGIFactory1<IDXGIFactory1>(out IDXGIFactory1 factory) == Result.Ok)
 		{
 			IDXGIAdapter1 adapterOut;
@@ -231,6 +234,7 @@ public static class OsDebugInfo
 				stringBuilder.AppendLine(string.Format("  version: {0}.{1}.{2}.{3}", (ReadOnlySpan<object?>)buffer));
 			}
 		}
+#endif // [PORT]
 		stringBuilder2 = stringBuilder;
 		StringBuilder stringBuilder32 = stringBuilder2;
 		handler = new StringBuilder.AppendInterpolatedStringHandler(23, 1, stringBuilder2);

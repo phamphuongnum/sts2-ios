@@ -31,10 +31,12 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-nuget-
 
-      - name: Compile gate (sts2.csproj ExportRelease + BfiPatch)
+      - name: Compile gate (sts2.csproj ExportRelease default + Sts2IosSlim=true + BfiPatch)
         run: |
           set -euo pipefail
           dotnet build sts2.csproj -c ExportRelease --nologo
+          rm -f .godot/mono/temp/obj/ExportRelease/sts2.bfi.stamp
+          dotnet build sts2.csproj -c ExportRelease -p:Sts2IosSlim=true --nologo --no-incremental
           OBJ_DLL=".godot/mono/temp/obj/ExportRelease/sts2.dll"
           OBJ_PDB=".godot/mono/temp/obj/ExportRelease/sts2.pdb"
           test -f "$OBJ_DLL"

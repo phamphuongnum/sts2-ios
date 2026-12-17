@@ -6,7 +6,9 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Threading.Tasks;
 using Godot;
+#if !STS2_IOS_SLIM // [PORT]
 using HarmonyLib;
+#endif // [PORT]
 using MegaCrit.Sts2.Core.Debug;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Localization;
@@ -860,9 +862,13 @@ public static class ModManager
 				{
 					try
 					{
+#if !STS2_IOS_SLIM // [PORT]
 						Log.Info($"No ModInitializerAttribute detected. Calling Harmony.PatchAll for {assembly}");
 						Harmony harmony = new Harmony((mod.manifest.author ?? "unknown") + "." + modId);
 						harmony.PatchAll(assembly);
+#else // [PORT]
+						Log.Warn($"Harmony patching is unavailable in iOS slim builds; skipping PatchAll for {assembly}");
+#endif // [PORT]
 					}
 					catch (Exception value2)
 					{
@@ -1025,11 +1031,13 @@ public static class ModManager
 			Log.Info($"Failed to resolve assembly '{ev.Name}' but it looks like the STS2 assembly. Resolving using {Assembly.GetExecutingAssembly()}");
 			return Assembly.GetExecutingAssembly();
 		}
+#if !STS2_IOS_SLIM // [PORT]
 		if (ev.Name.StartsWith("0Harmony,"))
 		{
 			Log.Info($"Failed to resolve assembly '{ev.Name}' but it looks like the Harmony assembly. Resolving using {typeof(Harmony).Assembly}");
 			return typeof(Harmony).Assembly;
 		}
+#endif // [PORT]
 		return null;
 	}
 
@@ -1093,7 +1101,11 @@ public static class ModManager
 			bool valueOrDefault = _hasHarmonyPatches == true;
 			if (!_hasHarmonyPatches.HasValue)
 			{
+#if !STS2_IOS_SLIM // [PORT]
 				valueOrDefault = Harmony.GetAllPatchedMethods().Any();
+#else // [PORT]
+				valueOrDefault = false;
+#endif // [PORT]
 				_hasHarmonyPatches = valueOrDefault;
 			}
 		}

@@ -19,6 +19,14 @@
     <DefineConstants>$(DefineConstants);EXPORT_RELEASE</DefineConstants>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <Sts2IosSlim Condition="'$(Sts2IosSlim)' == '' and '$(GodotTargetPlatform)' == 'ios'">true</Sts2IosSlim>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Sts2IosSlim)' == 'true'">
+    <DefineConstants>$(DefineConstants);STS2_IOS_SLIM</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <Compile Include="src/**/*.cs" />
     <Compile Include="port/**/*.cs" />
@@ -30,10 +38,14 @@
     <Reference Include="Sentry"><HintPath>libs/Sentry.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="Sentry.Godot"><HintPath>libs/Sentry.Godot.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="Steamworks.NET"><HintPath>libs/Steamworks.NET.dll</HintPath><Private>true</Private></Reference>
-    <Reference Include="0Harmony"><HintPath>libs/0Harmony.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="SmartFormat"><HintPath>libs/SmartFormat.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="SmartFormat.ZString"><HintPath>libs/SmartFormat.ZString.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="System.IO.Hashing"><HintPath>libs/System.IO.Hashing.dll</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+
+  <!-- Desktop-only references excluded from iOS NativeAOT slim builds (Sts2IosSlim=true) -->
+  <ItemGroup Condition="'$(Sts2IosSlim)' != 'true'">
+    <Reference Include="0Harmony"><HintPath>libs/0Harmony.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="Vortice.DXGI"><HintPath>libs/Vortice.DXGI.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="Vortice.DirectX"><HintPath>libs/Vortice.DirectX.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="Vortice.Mathematics"><HintPath>libs/Vortice.Mathematics.dll</HintPath><Private>true</Private></Reference>

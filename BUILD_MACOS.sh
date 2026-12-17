@@ -80,6 +80,7 @@ dotnet publish sts2.csproj \
     -c "$CONFIG" \
     -r ios-arm64 \
     -p:GodotTargetPlatform=ios \
+    -p:Sts2IosSlim=true \
     -p:PublishAot=true \
     -p:StripSymbols="$STRIP_SYMBOLS" \
     -p:TrimmerSingleWarn=false \
