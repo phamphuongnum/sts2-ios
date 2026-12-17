@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "A340BDFEBCA49239A941883D"
+               BlueprintIdentifier = "D0BCFE3318AEBDA2004A7AAE"
                BuildableName = "sts2.app"
                BlueprintName = "sts2"
                ReferencedContainer = "container:sts2.xcodeproj">
@@ -32,7 +32,7 @@
       <MacroExpansion>
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "A340BDFEBCA49239A941883D"
+               BlueprintIdentifier = "D0BCFE3318AEBDA2004A7AAE"
                BuildableName = "sts2.app"
                BlueprintName = "sts2"
                ReferencedContainer = "container:sts2.xcodeproj">
@@ -55,7 +55,7 @@
          runnableDebuggingMode = "0">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "A340BDFEBCA49239A941883D"
+               BlueprintIdentifier = "D0BCFE3318AEBDA2004A7AAE"
                BuildableName = "sts2.app"
                BlueprintName = "sts2"
                ReferencedContainer = "container:sts2.xcodeproj">
@@ -76,7 +76,7 @@
          runnableDebuggingMode = "0">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "A340BDFEBCA49239A941883D"
+               BlueprintIdentifier = "D0BCFE3318AEBDA2004A7AAE"
                BuildableName = "sts2.app"
                BlueprintName = "sts2"
                ReferencedContainer = "container:sts2.xcodeproj">

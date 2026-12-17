@@ -35,8 +35,9 @@ fmod_plists=()
 while IFS= read -r -d '' plist; do
     fmod_plists+=("$plist")
 done < <(find "$OUT" -path "*fmod.ios.template_release.framework*/Info.plist" -print0)
+FMOD_BUNDLE_ID="${BUNDLE_ID//_/-}.framework.fmod-ios-template-release"
 for plist in ${fmod_plists[@]+"${fmod_plists[@]}"}; do
-    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.placeholder.sts2.framework.fmod-ios-template-release" "$plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $FMOD_BUNDLE_ID" "$plist"
 done
 
 if [ -n "$SPINE_ZIP" ]; then

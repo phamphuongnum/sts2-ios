@@ -39,7 +39,9 @@
 		<string>arm64</string>
 	</array>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Slay the Spire 2 uses the microphone only if you enable in-game voice chat.</string>
+	<string>Audio engine (FMOD) links AVAudioSession; Slay the Spire 2 does not record audio or use voice chat on iOS.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Slay the Spire 2 uses the local network only if you host or join a LAN co-op game.</string>
 	<key>UIRequiresFullScreen</key>
 	<true/>
 	<key>UIStatusBarHidden</key>

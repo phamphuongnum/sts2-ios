@@ -7,7 +7,7 @@
 	<key>CFBundleExecutable</key>
 	<string>fmod.ios.template_release</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.placeholder.sts2.framework.fmod-ios-template_release</string>
+	<string>com.placeholder.sts2.framework.fmod-ios-template-release</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
