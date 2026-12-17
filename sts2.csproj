@@ -15,10 +15,14 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(Configuration)' == 'ExportRelease'">
+    <DefineConstants>$(DefineConstants);EXPORT_RELEASE</DefineConstants>
+  </PropertyGroup>
+
   <ItemGroup>
     <Compile Include="src/**/*.cs" />
     <Compile Include="addons/**/*.cs" />
-    <Compile Include="RiderTestRunner/**/*.cs" />
+    <Compile Include="RiderTestRunner/**/*.cs" Condition="'$(Configuration)' != 'ExportRelease'" />
   </ItemGroup>
 
   <ItemGroup>
@@ -44,9 +48,8 @@
     beforefieldinit，导致 ModelDb.Init() 期间 Darv 的 cctor 提前触发、要求
     Astrolabe 已注册，抛 KeyNotFoundException: 'RELIC.ASTROLABE'。
 
-    这里在 ILC 编译之前把 bfi_types.txt 里列的 8 个类型的 BeforeFieldInit 标志打回去
-    （v0.107 时代是 7 个，v0.113.1 加了 Blitz.BlitzRunModel）。
-    iOS 走 NativeAOT，所以必须挂在 IlcCompile 之前；桌面 Debug 构建挂 AfterTargets=Build。
+    这里在 ILC 编译之前把 bfi_types.txt 里列出的类型的 BeforeFieldInit 标志打回去。
+    iOS 走 NativeAOT，所以必须挂在 IlcCompile 之前；桌面 Debug 构建挂 AfterTargets=CoreCompile。
   -->
   <PropertyGroup>
     <BfiToolProject>$(MSBuildThisFileDirectory)tools/BfiPatch/BfiPatch.csproj</BfiToolProject>
@@ -62,7 +65,9 @@
   <Target Name="ApplyBeforeFieldInitPatch"
           DependsOnTargets="BuildBfiTool"
           AfterTargets="CoreCompile"
-          BeforeTargets="CopyFilesToOutputDirectory;IlcCompile">
+          BeforeTargets="CopyFilesToOutputDirectory;IlcCompile"
+          Inputs="@(IntermediateAssembly);$(BfiTypeList);$(BfiToolDll)"
+          Outputs="$(IntermediateOutputPath)$(AssemblyName).bfi.stamp">
     <!--
       ILC consumes @(IntermediateAssembly) (obj/.../sts2.dll), NOT $(TargetPath) (bin/...).
       Patching only bin/ leaves the assembly ILC actually compiles unpatched, so the
@@ -72,14 +77,22 @@
     -->
     <PropertyGroup>
       <_BfiAsmPath>@(IntermediateAssembly->'%(FullPath)')</_BfiAsmPath>
+      <_BfiPdbPath>$([System.IO.Path]::ChangeExtension('$(_BfiAsmPath)', '.pdb'))</_BfiPdbPath>
+      <_BfiTempDir>$(IntermediateOutputPath)bfi/</_BfiTempDir>
+      <_BfiOutDll>$(_BfiTempDir)$(AssemblyName).dll</_BfiOutDll>
+      <_BfiOutPdb>$(_BfiTempDir)$(AssemblyName).pdb</_BfiOutPdb>
+      <_BfiStamp>$(IntermediateOutputPath)$(AssemblyName).bfi.stamp</_BfiStamp>
     </PropertyGroup>
     <Error Condition="'$(_BfiAsmPath)' == ''" Text="BfiPatch: IntermediateAssembly is empty; cannot locate the assembly ILC will compile." />
+    <MakeDir Directories="$(_BfiTempDir)" />
     <Message Importance="high" Text="BfiPatch: patching intermediate assembly $(_BfiAsmPath)" />
     <!-- obj/ has no reference DLLs next to it, so Cecil needs libs/ as a 4th arg to resolve Sentry/Steamworks/etc. -->
-    <Exec Command="dotnet &quot;$(BfiToolDll)&quot; &quot;$(_BfiAsmPath)&quot; &quot;$(BfiTypeList)&quot; &quot;$(_BfiAsmPath).bfi&quot; &quot;$(MSBuildThisFileDirectory)libs&quot;"
+    <Exec Command="dotnet --roll-forward Major &quot;$(BfiToolDll)&quot; &quot;$(_BfiAsmPath)&quot; &quot;$(BfiTypeList)&quot; &quot;$(_BfiOutDll)&quot; &quot;$(MSBuildThisFileDirectory)libs&quot;"
           IgnoreExitCode="false" />
-    <Copy SourceFiles="$(_BfiAsmPath).bfi" DestinationFiles="$(_BfiAsmPath)" />
-    <Delete Files="$(_BfiAsmPath).bfi" />
+    <Copy SourceFiles="$(_BfiOutDll)" DestinationFiles="$(_BfiAsmPath)" />
+    <Copy SourceFiles="$(_BfiOutPdb)" DestinationFiles="$(_BfiPdbPath)" Condition="Exists('$(_BfiOutPdb)')" />
+    <RemoveDir Directories="$(_BfiTempDir)" />
+    <Touch Files="$(_BfiStamp)" AlwaysCreate="true" />
     <Message Importance="high" Text="BfiPatch: BeforeFieldInit 已回填到 $(_BfiAsmPath)" />
   </Target>
 </Project>

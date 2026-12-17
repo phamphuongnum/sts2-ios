@@ -75,7 +75,9 @@ using MegaCrit.Sts2.Core.Timeline;
 using MegaCrit.Sts2.GameInfo;
 using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.sts2.Core.Nodes.TopBar;
+#if !EXPORT_RELEASE // [PORT]
 using RiderTestRunner;
+#endif
 
 [assembly: AssemblyMetadata("Sentry.ProjectDirectory", "/builds/megacrit/sts2/sts2/sts2/")]
 [assembly: AssemblyCompany("Mega Crit Games")]
@@ -92,8 +94,10 @@ using RiderTestRunner;
 	typeof(MegaLabel),
 	typeof(MegaRichTextLabel),
 	typeof(SentryBootstrap),
+#if !EXPORT_RELEASE // [PORT]
 	typeof(CiCoreRunner),
 	typeof(NetCoreRunner),
+#endif
 	typeof(AtlasResourceLoader),
 	typeof(NDebugAudioManager),
 	typeof(DebugActMap),
