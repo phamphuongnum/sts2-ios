@@ -1,0 +1,44 @@
+; Reference Godot 4.5.1 project.godot settings for Slay the Spire 2 iOS port.
+; This file is documentation/reference only (the actual runtime project.binary lives inside
+; the user's BYOA sts2.pck; see docs/BYOA.md and docs/REPRODUCIBILITY.md).
+
+config_version=5
+
+[application]
+
+config/name="Slay the Spire 2"
+config/features=PackedStringArray("4.5", "C#", "Forward Plus", "Mobile")
+
+[display]
+
+; Logical canvas size matches native 1080p UI height; Expand fills wide iPhone aspect ratios
+; while port/PortSafeArea.cs applies HUD-only insets for notch / Dynamic Island / home bar.
+window/size/viewport_width=1680
+window/size/viewport_height=1080
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+; 4 = DisplayServer.ScreenOrientation.SensorLandscape (both landscape orientations)
+window/handheld/orientation=4
+
+[dotnet]
+
+project/assembly_name="sts2"
+
+[input_devices]
+
+; Maps single-finger touch to left mouse click/drag; TouchInputAdapter adds long-press -> right click
+; and two-finger tap -> ui_cancel.
+pointing/emulate_mouse_from_touch=true
+
+[rendering]
+
+; iOS Metal supports ASTC and ETC2 (desktop BPTC/S3TC textures are recooked via tools/byoa/)
+textures/vram_compression/import_etc2_astc=true
+textures/vram_compression/import_s3tc_bptc=false
+; Disable MSAA on mobile for lower GPU bandwidth and thermal headroom (enforced in NGame.cs)
+anti_aliasing/quality/msaa_2d=0
+anti_aliasing/quality/msaa_3d=0
+
+; Expected GDExtensions in sts2.pck / Frameworks:
+;   - addons/spine/spine.gdextension        -> libspine_godot.ios.template_release.framework
+;   - addons/fmod/fmod.gdextension          -> fmod.ios.template_release.framework
