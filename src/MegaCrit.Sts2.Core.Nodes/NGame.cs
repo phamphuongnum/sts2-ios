@@ -571,7 +571,8 @@ public class NGame : Control
 			Engine.MaxFps = 60;
 			PortParticleTuner.Attach(GetTree());
 			PortSafeArea.Attach(_window); // [PORT]
-			GetTree().ProcessFrame += () => { double now = Time.GetTicksMsec(); PortFrameGovernor.Update(now); PortSafeArea.Poll(now); /* PortGcPacer.Update(now); keep DISABLED until tested on device: forced blocking GCs + NoGCRegion risk jetsam/hitches */ };
+			PortFpsOverlay.Attach(_window); // [PORT]
+			GetTree().ProcessFrame += () => { double now = Time.GetTicksMsec(); PortFrameGovernor.Update(now); PortSafeArea.Poll(now); PortFpsOverlay.Update(now); /* PortGcPacer.Update(now); keep DISABLED until tested on device: forced blocking GCs + NoGCRegion risk jetsam/hitches */ };
 		}
 		_window.Connect(Viewport.SignalName.SizeChanged, Callable.From(OnWindowChange));
 		this.RemoveChildSafely(WorldEnvironment);
