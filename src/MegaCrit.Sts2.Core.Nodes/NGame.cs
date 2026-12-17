@@ -1196,6 +1196,7 @@ public class NGame : Control
 
 	public override void _Input(InputEvent inputEvent)
 	{
+		PortCardPreview.OnInput(inputEvent); // [PORT]
 		if (inputEvent.IsActionReleased(DebugHotkey.speedUp))
 		{
 			DebugModifyTimescale(0.1);

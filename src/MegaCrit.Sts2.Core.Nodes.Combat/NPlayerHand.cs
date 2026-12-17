@@ -598,6 +598,7 @@ public class NPlayerHand : Control
 
 	public override void _ExitTree()
 	{
+		PortCardPreview.Clear(); // [PORT]
 		base._ExitTree();
 		TaskCompletionSource<IEnumerable<CardModel>> selectionCompletionSource = _selectionCompletionSource;
 		if (selectionCompletionSource != null)
@@ -708,6 +709,7 @@ public class NPlayerHand : Control
 
 	public void RemoveCardHolder(NCardHolder holder)
 	{
+		PortCardPreview.OnHolderRemoved(holder); // [PORT]
 		if (holder is NHandCardHolder item)
 		{
 			_holdersAwaitingQueue.Remove(item);
@@ -729,6 +731,7 @@ public class NPlayerHand : Control
 
 	private void OnHolderFocused(NHandCardHolder holder)
 	{
+		PortCardPreview.OnHolderFocused(this, holder); // [PORT]
 		FocusedHolder = holder;
 		_lastFocusedHolderIdx = holder.GetIndex();
 		RunManager.Instance.HoveredModelTracker.OnLocalCardHovered(FocusedHolder.CardModel);
@@ -766,6 +769,7 @@ public class NPlayerHand : Control
 
 	public void CancelAllCardPlay()
 	{
+		PortCardPreview.Clear(); // [PORT]
 		if (InCardPlay)
 		{
 			_currentCardPlay.CancelPlayCard();
@@ -805,6 +809,7 @@ public class NPlayerHand : Control
 	/// </summary>
 	private void RefreshLayout()
 	{
+		PortCardPreview.Revalidate(this); // [PORT]
 		int count = ActiveHolders.Count;
 		if (count <= 0)
 		{
@@ -1132,8 +1137,19 @@ public class NPlayerHand : Control
 		return false;
 	}
 
+	internal bool PortStartCardPlay(NHandCardHolder holder, bool viaClick) // [PORT]
+	{
+		if (CurrentMode != Mode.Play || !CanPlayCards() || holder.CardNode == null || !CombatManager.Instance.IsInProgress || NOverlayStack.Instance.ScreenCount > 0 || !ActiveHolders.Contains(holder))
+		{
+			return false;
+		}
+		StartCardPlay(holder, viaClick);
+		return true;
+	}
+
 	private void StartCardPlay(NHandCardHolder holder, bool startedViaShortcut)
 	{
+		PortCardPreview.Clear(); // [PORT]
 		_draggedHolderIndex = holder.GetIndex();
 		_holdersAwaitingQueue.Add(holder);
 		holder.Reparent(this);
@@ -1316,6 +1332,7 @@ public class NPlayerHand : Control
 	/// </summary>
 	private void AnimDisable()
 	{
+		PortCardPreview.Clear(); // [PORT]
 		if (!_isDisabled)
 		{
 			_animEnableTween = CreateTween().SetParallel();

@@ -400,6 +400,7 @@ public class NHandCardHolder : NCardHolder
 
 	public override void _ExitTree()
 	{
+		PortCardPreview.OnHolderRemoved(this); // [PORT]
 		base._ExitTree();
 		UnsubscribeFromEvents(CardNode?.Model);
 		StopAnimations();
@@ -407,6 +408,7 @@ public class NHandCardHolder : NCardHolder
 
 	public override void Clear()
 	{
+		PortCardPreview.OnHolderRemoved(this); // [PORT]
 		UnsubscribeFromEvents(CardNode?.Model);
 		base.Clear();
 		StopAnimations();
@@ -420,6 +422,7 @@ public class NHandCardHolder : NCardHolder
 
 	protected override void OnUnfocus()
 	{
+		if (PortCardPreview.ShouldBlockUnfocus(this)) return; // [PORT]
 		EmitSignal(SignalName.HolderUnfocused, this);
 		base.OnUnfocus();
 	}
@@ -428,6 +431,7 @@ public class NHandCardHolder : NCardHolder
 	{
 		if (inputEvent is InputEventMouseButton inputEventMouseButton && inputEventMouseButton.ButtonIndex == MouseButton.Left && _isClickable)
 		{
+			if (PortCardPreview.TryHandleMousePressed(_hand, this, inputEventMouseButton, OnFocus, OnUnfocus)) return; // [PORT]
 			SfxCmd.Play("event:/sfx/ui/clicks/ui_click");
 			EmitSignal(SignalName.HolderMouseClicked, this);
 		}

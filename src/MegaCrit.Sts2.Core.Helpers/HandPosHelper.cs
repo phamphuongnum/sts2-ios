@@ -129,7 +129,7 @@ public static class HandPosHelper
 		{
 			throw new ArgumentOutOfRangeException($"Card index {cardIndex} is greater than {_cardPositionData[handSize - 1].Length}!");
 		}
-		return _cardPositionData[handSize - 1][cardIndex];
+		return _cardPositionData[handSize - 1][cardIndex] + PortCardPreview.HandPositionOffset; // [PORT]
 	}
 
 	/// <summary>
