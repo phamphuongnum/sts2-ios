@@ -1,4 +1,4 @@
-﻿MegaCrit.Sts2.Core.Assets.AssetSets
+MegaCrit.Sts2.Core.Assets.AssetSets
 MegaCrit.Sts2.Core.DevConsole.ConsoleCommands.LeaderboardConsoleCmd
 MegaCrit.Sts2.Core.Localization.LocManager
 MegaCrit.Sts2.Core.Models.Events.Darv
