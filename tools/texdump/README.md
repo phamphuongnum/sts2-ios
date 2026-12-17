@@ -85,9 +85,9 @@ pckcheck.gd   [pck] unique remap targets=4465 ctex=4025
 游戏也是直接加载编译产物，不走 remap。除这三类之外 `failed` 应当为 0。
 
 
-## 与 pack_pck.py 的关系
+## 与 `tools/byoa/pack_pck.py` 的关系
 
 `recook.gd` 只产出 `.ctex` 文件，**不碰 `.import`**。让 PCK 里出现这些变体是
-`pack_pck.py` 的事：它读 `_newimports.json`（4025 条重写后的 `.import` 内容），把
-`path=` 指向 `.astc.ctex` / `.etc2.ctex` 的那批写进包里，同时把 `pck113_tex/` 下的
-重烤文件搬进去。所以顺序是 `make_plan.py → recook.gd → pack_pck.py`。
+`tools/byoa/pack_pck.py` 的事：它重写 `.import`（把 `path=` 指向 `.astc.ctex` / `.etc2.ctex`），
+剔除桌面版 `.bptc.ctex` / `.s3tc.ctex`，并打包成 16 字节对齐的 `GDPC` v2 `sts2.pck`。
+完整一条命令流水线见 `tools/byoa/build_ios_pck.py`（或 `docs/BYOA.md`）。
