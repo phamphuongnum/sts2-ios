@@ -228,7 +228,7 @@ public static class PortHitchProfiler
 
 		_frameIndex++;
 
-		if (_frameIndex > 5 && frameMs >= HitchThresholdMs)
+		if (_frameIndex > 5 && frameMs >= HitchThresholdMs && !PortShaderWarmup.IsWarmingUp)
 		{
 			LogHitch(nowMs, frameMs, drawMs, postToNextMs, dGc0, dGc1, dGc2);
 		}
@@ -245,7 +245,7 @@ public static class PortHitchProfiler
 
 	private static void OnNodeAdded(Node node)
 	{
-		if (!_attached || node == null)
+		if (!_attached || node == null || PortShaderWarmup.IsWarmingUp)
 		{
 			return;
 		}

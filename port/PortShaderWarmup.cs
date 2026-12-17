@@ -24,9 +24,9 @@ namespace MegaCrit.Sts2.Core.Helpers;
 /// </summary>
 public static class PortShaderWarmup
 {
-	private const int WarmupVersion = 11;
-	private const string ProgressFileName = "warmed_scenes_v1.txt";
-	private const string StatsFileName = "port_warmup_stats_v1.txt";
+	private const int WarmupVersion = 12;
+	private const string ProgressFileName = "warmed_scenes_v2.txt";
+	private const string StatsFileName = "port_warmup_stats_v2.txt";
 	private const string CanvasMatrixKey = "__port_canvas_blend_matrix_v1__";
 
 	private const int InitialDelayFrames = 90;
@@ -37,19 +37,22 @@ public static class PortShaderWarmup
 	private const long VerySlowFrameMs = 120;
 	private const long CompletionBannerMs = 1_500;
 	private const int MaxSceneRecursionDepth = 4;
-	private const int MaxVisualNodesPerScene = 24;
+	private const int MaxVisualNodesPerScene = 48;
 
-	// Priority order: combat/card VFX first, then card scenes, then raw shaders & materials.
+	// Priority order: combat/card VFX first, then card/combat/rest_site scenes, then raw shaders & materials.
 	private static readonly string[] SceneScanDirs =
 	{
 		"res://scenes/vfx",
 		"res://scenes/cards",
+		"res://scenes/combat",
+		"res://scenes/rest_site",
 	};
 
 	private static readonly string[] MaterialScanDirs =
 	{
 		"res://shaders",
 		"res://materials",
+		"res://images/vfx",
 	};
 
 	private static readonly HashSet<string> SkippedNodeTypes = new(StringComparer.Ordinal)
@@ -69,6 +72,7 @@ public static class PortShaderWarmup
 		"GPUParticles2D",
 		"CPUParticles2D",
 		"Sprite2D",
+		"AnimatedSprite2D",
 		"TextureRect",
 		"NinePatchRect",
 		"ColorRect",
@@ -90,12 +94,15 @@ public static class PortShaderWarmup
 	};
 
 	private static readonly HashSet<string> _warmedPaths = new(StringComparer.Ordinal);
+	private static readonly HashSet<string> _sessionWarmedGpuParticleKeys = new(StringComparer.Ordinal);
 	private static bool _warmedLoaded;
 	private static bool _warmedDirty;
 	private static bool _started;
 	private static bool _stepBusy;
 	private static int _transitionDepth;
 	private static bool _backgroundStoppedForSession;
+
+	public static bool IsWarmingUp => _stepBusy;
 
 	private static CanvasLayer? _uiLayer;
 	private static PanelContainer? _uiPanel;
@@ -135,17 +142,20 @@ public static class PortShaderWarmup
 		public readonly QuadMesh FallbackMesh;
 		public readonly Dictionary<string, SubViewport> SubViewports = new(StringComparer.Ordinal);
 		public readonly HashSet<string> SceneNodeDedupe = new(StringComparer.Ordinal);
-		public readonly HashSet<string> VisitedScenes = new(StringComparer.Ordinal);
+		public readonly HashSet<string> ActiveSceneStack = new(StringComparer.Ordinal);
+		public readonly bool AllowSessionPpmSkip;
 		public int VisualNodeCount;
 		public bool HasInterestingVisual;
+		public bool HasGpuParticles;
 		public int PpmDeduped;
 		public bool HitNodeCap;
 
-		public CloneBuildContext(Node2D root, ImageTexture fallbackTex, QuadMesh fallbackMesh)
+		public CloneBuildContext(Node2D root, ImageTexture fallbackTex, QuadMesh fallbackMesh, bool allowSessionPpmSkip)
 		{
 			Root = root;
 			FallbackTex = fallbackTex;
 			FallbackMesh = fallbackMesh;
+			AllowSessionPpmSkip = allowSessionPpmSkip;
 		}
 
 		public Node GetOrCreateTargetParent(SubViewportSpec? svSpec)
@@ -390,6 +400,7 @@ public static class PortShaderWarmup
 				_stepBusy = true;
 				var batchContainer = new Node2D { Name = "WarmupBatch" };
 				var batchRenderedPaths = new List<string>(BatchScenes);
+				bool batchHasGpuParticles = false;
 				bool ranCanvasMatrix = false;
 
 				try
@@ -443,11 +454,13 @@ public static class PortShaderWarmup
 						try
 						{
 							Resource? res = LoadForBackground(target);
-							Node2D? itemNode = res != null ? BuildWarmupContainerForResource(res, target) : null;
+							bool itemHasGpuParticles = false;
+							Node2D? itemNode = res != null ? BuildWarmupContainerForResource(res, target, allowSessionPpmSkip: true, out itemHasGpuParticles) : null;
 							if (itemNode != null)
 							{
 								batchContainer.AddChild(itemNode);
 								batchRenderedPaths.Add(target);
+								batchHasGpuParticles |= itemHasGpuParticles;
 								_scenesRenderedCount++;
 								_statsPopulated = true;
 							}
@@ -473,8 +486,9 @@ public static class PortShaderWarmup
 					{
 						if (batchRenderedPaths.Count > 0)
 						{
-							// Fast 1-frame rest (+1 extra frame only if frame > 120ms) to finish ~595 items in ~30-45s.
-							await RenderAndReleaseAsync(tree, host, batchContainer, restFrames: 1, slowThresholdMs: VerySlowFrameMs, slowExtraFrames: 1, sw);
+							// GPUParticles2D needs 2 ProcessFrames (compute emit + draw) so Metal compiles both compute & render PSOs.
+							int rest = batchHasGpuParticles ? 2 : 1;
+							await RenderAndReleaseAsync(tree, host, batchContainer, restFrames: rest, slowThresholdMs: VerySlowFrameMs, slowExtraFrames: 1, sw);
 							batchContainer = null;
 							foreach (string warmedPath in batchRenderedPaths)
 							{
@@ -609,17 +623,25 @@ public static class PortShaderWarmup
 
 	private static Node2D? BuildWarmupContainerForResource(Resource res, string sourcePath)
 	{
+		return BuildWarmupContainerForResource(res, sourcePath, allowSessionPpmSkip: false, out _);
+	}
+
+	private static Node2D? BuildWarmupContainerForResource(Resource res, string sourcePath, bool allowSessionPpmSkip, out bool hasGpuParticles)
+	{
+		hasGpuParticles = false;
 		EnsureFallbackResources();
 		if (res is PackedScene packed)
 		{
-			return BuildPureVisualSceneClone(packed, sourcePath);
+			return BuildPureVisualSceneClone(packed, sourcePath, allowSessionPpmSkip, out hasGpuParticles);
 		}
 		if (res is Material mat)
 		{
+			hasGpuParticles = mat is ParticleProcessMaterial || (mat is ShaderMaterial psm && psm.Shader?.GetMode() == Shader.Mode.Particles);
 			return BuildMaterialWarmupContainer(mat);
 		}
 		if (res is Shader shader)
 		{
+			hasGpuParticles = shader.GetMode() == Shader.Mode.Particles;
 			return BuildMaterialWarmupContainer(new ShaderMaterial { Shader = shader });
 		}
 		return null;
@@ -869,27 +891,32 @@ public static class PortShaderWarmup
 	/// non-visual side effects. Returns null if the scene has no shaders/materials/particles/
 	/// SubViewports/BackBufferCopy/CanvasGroup worth warming up.
 	/// </summary>
-	private static Node2D? BuildPureVisualSceneClone(PackedScene packed, string sourcePath)
+	private static Node2D? BuildPureVisualSceneClone(PackedScene packed, string sourcePath, bool allowSessionPpmSkip, out bool hasGpuParticles)
 	{
+		hasGpuParticles = false;
 		EnsureFallbackResources();
 		var root = new Node2D { Name = "WarmupSceneClone" };
-		var ctx = new CloneBuildContext(root, _fallbackTex!, _fallbackQuadMesh!);
-		if (!string.IsNullOrEmpty(sourcePath))
-		{
-			ctx.VisitedScenes.Add(sourcePath);
-		}
+		var ctx = new CloneBuildContext(root, _fallbackTex!, _fallbackQuadMesh!, allowSessionPpmSkip);
+		bool pushedRoot = !string.IsNullOrEmpty(sourcePath) && ctx.ActiveSceneStack.Add(sourcePath);
 
 		try
 		{
 			SceneState? state = packed.GetState();
 			if (state != null)
 			{
-				PopulateFromSceneState(state, ctx, depth: 0, inheritedSubViewport: null, inheritedParentMaterial: null);
+				PopulateFromSceneState(state, ctx, depth: 0, inheritedSubViewport: null, inheritedParentMaterial: null, rootOverrides: null);
 			}
 		}
 		catch (Exception ex)
 		{
 			Log.Warn($"[PortShaderWarmup] SceneState parse error ({sourcePath}): {ex.Message}");
+		}
+		finally
+		{
+			if (pushedRoot)
+			{
+				ctx.ActiveSceneStack.Remove(sourcePath);
+			}
 		}
 
 		if (ctx.PpmDeduped > 0)
@@ -900,6 +927,7 @@ public static class PortShaderWarmup
 		{
 			_scenesTruncatedCount++;
 		}
+		hasGpuParticles = ctx.HasGpuParticles;
 
 		if (!ctx.HasInterestingVisual || ctx.VisualNodeCount == 0)
 		{
@@ -914,7 +942,8 @@ public static class PortShaderWarmup
 		CloneBuildContext ctx,
 		int depth,
 		SubViewportSpec? inheritedSubViewport,
-		Material? inheritedParentMaterial)
+		Material? inheritedParentMaterial,
+		Dictionary<string, Variant>? rootOverrides)
 	{
 		if (depth > MaxSceneRecursionDepth)
 		{
@@ -926,11 +955,11 @@ public static class PortShaderWarmup
 			return;
 		}
 
-		// Recurse into inherited base scene first if present.
+		// Recurse into inherited base scene first if present, forwarding rootOverrides to the base root node.
 		SceneState? baseState = state.GetBaseSceneState();
 		if (baseState != null)
 		{
-			PopulateFromSceneState(baseState, ctx, depth + 1, inheritedSubViewport, inheritedParentMaterial);
+			PopulateFromSceneState(baseState, ctx, depth + 1, inheritedSubViewport, inheritedParentMaterial, rootOverrides);
 		}
 
 		int nodeCount = state.GetNodeCount();
@@ -974,6 +1003,17 @@ public static class PortShaderWarmup
 				catch { }
 			}
 
+			// Merge parent-scene overrides (e.g. overridden process_material / material / trail_enabled on an
+			// instanced vfx_common_specks.tscn) onto the child scene's root node (n == 0).
+			if (n == 0 && rootOverrides != null && rootOverrides.Count > 0)
+			{
+				props ??= new Dictionary<string, Variant>(StringComparer.Ordinal);
+				foreach (KeyValuePair<string, Variant> kv in rootOverrides)
+				{
+					props[kv.Key] = kv.Value;
+				}
+			}
+
 			Material? nodeMat = GetMaterialProp(props, "material");
 			if (nodeMat != null)
 			{
@@ -994,7 +1034,9 @@ public static class PortShaderWarmup
 				continue;
 			}
 
-			// Handle nested PackedScene instances (with cycle & depth guards).
+			// Handle nested PackedScene instances (use active recursion stack so multiple instances of
+			// vfx_common_specks.tscn / vfx_common_glow.tscn inside the same parent scene are ALL warmed
+			// with their own overridden process_material / material properties!).
 			PackedScene? nested = null;
 			try
 			{
@@ -1005,14 +1047,24 @@ public static class PortShaderWarmup
 			if (nested != null && depth < MaxSceneRecursionDepth)
 			{
 				string nestedPath = nested.ResourcePath ?? string.Empty;
-				bool canEnter = string.IsNullOrEmpty(nestedPath) || ctx.VisitedScenes.Add(nestedPath);
-				if (canEnter)
+				bool pushedNested = string.IsNullOrEmpty(nestedPath) || ctx.ActiveSceneStack.Add(nestedPath);
+				if (pushedNested)
 				{
-					Material? parentMatForNested = nodeMat ?? FindAncestorMaterial(nodePath, materialsByPath) ?? inheritedParentMaterial;
-					SceneState? nestedState = nested.GetState();
-					if (nestedState != null)
+					try
 					{
-						PopulateFromSceneState(nestedState, ctx, depth + 1, activeSubViewport, parentMatForNested);
+						Material? parentMatForNested = nodeMat ?? FindAncestorMaterial(nodePath, materialsByPath) ?? inheritedParentMaterial;
+						SceneState? nestedState = nested.GetState();
+						if (nestedState != null)
+						{
+							PopulateFromSceneState(nestedState, ctx, depth + 1, activeSubViewport, parentMatForNested, rootOverrides: props);
+						}
+					}
+					finally
+					{
+						if (!string.IsNullOrEmpty(nestedPath))
+						{
+							ctx.ActiveSceneStack.Remove(nestedPath);
+						}
 					}
 				}
 				continue;
@@ -1058,6 +1110,10 @@ public static class PortShaderWarmup
 			parent.AddChild(clone);
 			ctx.VisualNodeCount++;
 			ctx.HasInterestingVisual = true;
+			if (clone is GpuParticles2D)
+			{
+				ctx.HasGpuParticles = true;
+			}
 		}
 	}
 
@@ -1089,6 +1145,16 @@ public static class PortShaderWarmup
 				ctx.PpmDeduped++;
 			}
 			return null;
+		}
+
+		// With an exact 64-bit ParticleProcessMaterial key, skip re-rendering an identical GPU particle
+		// compute+canvas pipeline combination that was already rendered earlier in this warmup session.
+		if (ctx.AllowSessionPpmSkip && nodeType == "GPUParticles2D" && processMat is ParticleProcessMaterial)
+		{
+			if (!_sessionWarmedGpuParticleKeys.Add(dedupeKey))
+			{
+				return null;
+			}
 		}
 
 		try
@@ -1130,6 +1196,7 @@ public static class PortShaderWarmup
 					return cp;
 				}
 				case "Sprite2D":
+				case "AnimatedSprite2D":
 				{
 					var sp = new Sprite2D
 					{
@@ -1483,16 +1550,45 @@ public static class PortShaderWarmup
 			}
 			if (mat is ParticleProcessMaterial ppm)
 			{
-				return string.Format(
-					CultureInfo.InvariantCulture,
-					"ppm:{0}:{1}:{2}:{3}:{4}:{5}",
-					(int)ppm.CollisionMode,
-					ppm.TurbulenceEnabled ? 1 : 0,
-					(int)ppm.SubEmitterMode,
-					ppm.AttractorInteractionEnabled ? 1 : 0,
-					ppm.ColorRamp != null ? 1 : 0,
-					ppm.AlphaCurve != null ? 1 : 0
-				);
+				ulong bits = 0UL;
+				bits |= ((ulong)(int)ppm.EmissionShape & 0x7UL) << 0;
+				bits |= ((ulong)(int)ppm.CollisionMode & 0x3UL) << 3;
+				bits |= ((ulong)(int)ppm.SubEmitterMode & 0x7UL) << 5;
+				if (ppm.CollisionUseScale) bits |= 1UL << 8;
+				if (ppm.TurbulenceEnabled) bits |= 1UL << 9;
+				if (ppm.AttractorInteractionEnabled) bits |= 1UL << 10;
+				if (ppm.ParticleFlagAlignY) bits |= 1UL << 11;
+				if (ppm.ParticleFlagRotateY) bits |= 1UL << 12;
+				if (ppm.ParticleFlagDisableZ) bits |= 1UL << 13;
+				if (ppm.ParticleFlagDampingAsFriction) bits |= 1UL << 14;
+				if (ppm.ColorRamp != null) bits |= 1UL << 15;
+				if (ppm.ColorInitialRamp != null) bits |= 1UL << 16;
+				if (ppm.AlphaCurve != null) bits |= 1UL << 17;
+				if (ppm.EmissionCurve != null) bits |= 1UL << 18;
+				if (ppm.VelocityLimitCurve != null) bits |= 1UL << 19;
+				if (ppm.EmissionPointTexture != null) bits |= 1UL << 20;
+				if (ppm.EmissionNormalTexture != null) bits |= 1UL << 21;
+				if (ppm.EmissionColorTexture != null) bits |= 1UL << 22;
+				if (ppm.AngleCurve != null) bits |= 1UL << 23;
+				if (ppm.AngularVelocityCurve != null) bits |= 1UL << 24;
+				if (ppm.DirectionalVelocityCurve != null) bits |= 1UL << 25;
+				if (ppm.OrbitVelocityCurve != null)
+				{
+					bits |= 1UL << 26;
+					if (ppm.OrbitVelocityCurve is CurveXyzTexture) bits |= 1UL << 27;
+				}
+				if (ppm.RadialVelocityCurve != null) bits |= 1UL << 28;
+				if (ppm.LinearAccelCurve != null) bits |= 1UL << 29;
+				if (ppm.RadialAccelCurve != null) bits |= 1UL << 30;
+				if (ppm.TangentialAccelCurve != null) bits |= 1UL << 31;
+				if (ppm.DampingCurve != null) bits |= 1UL << 32;
+				if (ppm.ScaleCurve != null) bits |= 1UL << 33;
+				if (ppm.ScaleOverVelocityCurve != null) bits |= 1UL << 34;
+				if (ppm.HueVariationCurve != null) bits |= 1UL << 35;
+				if (ppm.AnimSpeedCurve != null) bits |= 1UL << 36;
+				if (ppm.AnimOffsetCurve != null) bits |= 1UL << 37;
+				if (ppm.TurbulenceInfluenceOverLife != null) bits |= 1UL << 38;
+				return string.Format(CultureInfo.InvariantCulture, "ppm:{0:x16}", bits);
 			}
 			if (!string.IsNullOrEmpty(mat.ResourcePath))
 			{
