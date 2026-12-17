@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
@@ -10,16 +11,32 @@ namespace MegaCrit.Sts2.Core.Helpers;
 
 public static class PortShaderWarmup
 {
-    private const int WarmupVersion = 9;
-    private const int BatchSize = 6;
-    private const int YieldEvery = 4;
+    private const int WarmupVersion = 10;
+    private const int BatchSize = 1;
+    private const int YieldEvery = 1;
+    private const long MaxWarmupMs = 45_000;
+    private const long SlowFileMs = 12;
+    private const long SlowNodeFrameMs = 33;
     private static bool _started;
+
+    private enum WarmupShape
+    {
+        GpuParticles,
+        Sprite,
+        Line,
+        Polygon,
+        NinePatch
+    }
 
     public static void Start(SceneTree tree)
     {
         if (_started || tree == null) return;
         _started = true;
-        if (!NeedsWarmup()) return;
+        if (!NeedsWarmup())
+        {
+            WriteDiag(materialsCollected: -1, nodesWarmed: 0, elapsedMs: 0, timedOut: false, skippedByMarker: true);
+            return;
+        }
         _ = RunWarmup(tree);
     }
 
@@ -28,7 +45,7 @@ public static class PortShaderWarmup
         try
         {
             string p = System.IO.Path.Combine(OS.GetUserDataDir(), "shader_warmup_version");
-            return !System.IO.File.Exists(p) || System.IO.File.ReadAllText(p).Trim() != WarmupVersion.ToString();
+            return !System.IO.File.Exists(p) || System.IO.File.ReadAllText(p).Trim() != WarmupVersion.ToString(CultureInfo.InvariantCulture);
         }
         catch
         {
@@ -42,32 +59,128 @@ public static class PortShaderWarmup
         {
             System.IO.File.WriteAllText(
                 System.IO.Path.Combine(OS.GetUserDataDir(), "shader_warmup_version"),
-                WarmupVersion.ToString()
+                WarmupVersion.ToString(CultureInfo.InvariantCulture)
             );
         }
         catch { }
     }
 
+    private static void WriteDiag(int materialsCollected, int nodesWarmed, long elapsedMs, bool timedOut, bool skippedByMarker)
+    {
+        try
+        {
+            string safeSummary = "unavailable";
+            try
+            {
+                Vector2I winSize = DisplayServer.WindowGetSize();
+                Rect2I safeArea = DisplayServer.GetDisplaySafeArea();
+                safeSummary = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "win={0}x{1} safe=({2},{3},{4},{5})",
+                    winSize.X, winSize.Y,
+                    safeArea.Position.X, safeArea.Position.Y, safeArea.Size.X, safeArea.Size.Y
+                );
+            }
+            catch { }
+
+            string diagPath = System.IO.Path.Combine(OS.GetUserDataDir(), "port_diag.txt");
+            string content = string.Format(
+                CultureInfo.InvariantCulture,
+                "utc={0:O}\nwarmup_version={1}\nwarmup_skipped={2}\nmaterials={3}\nnodes_warmed={4}\nelapsed_ms={5}\ntimed_out={6}\nsafe_area={7}\n",
+                DateTime.UtcNow,
+                WarmupVersion,
+                skippedByMarker,
+                materialsCollected,
+                nodesWarmed,
+                elapsedMs,
+                timedOut,
+                safeSummary
+            );
+            System.IO.File.WriteAllText(diagPath, content);
+        }
+        catch { }
+    }
+
+    private static async Task YieldFrames(SceneTree tree, int count)
+    {
+        for (int i = 0; i < count; i++)
+            await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+    }
+
     private static async Task RunWarmup(SceneTree tree)
     {
         var sw = Stopwatch.StartNew();
+        int materialsCount = 0;
+        int nodesWarmed = 0;
+        bool timedOut = false;
+        Node2D? host = null;
+
         try
         {
-            for (int f = 0; f < 90; f++)
-                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            await YieldFrames(tree, 90);
             await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
-            var materials = await CollectMaterialsAsync(tree);
-            Log.Info($"[PortShaderWarmup] Collected {materials.Count} unique materials (v{WarmupVersion})");
+            var materials = await CollectMaterialsAsync(tree, sw);
+            materialsCount = materials.Count;
+            Log.Info($"[PortShaderWarmup] Collected {materials.Count} unique materials (v{WarmupVersion}, {sw.ElapsedMilliseconds}ms)");
+
+            if (sw.ElapsedMilliseconds >= MaxWarmupMs)
+            {
+                timedOut = true;
+                Log.Warn($"[PortShaderWarmup] Timeout reached during collection ({sw.ElapsedMilliseconds}ms); marking v{WarmupVersion} done");
+                WriteMarker();
+                WriteDiag(materialsCount, nodesWarmed, sw.ElapsedMilliseconds, timedOut, skippedByMarker: false);
+                return;
+            }
+
+            // Also warm up standard CanvasItemMaterial blend modes across Sprite2D/Line2D/Polygon2D/NinePatchRect
+            var existingCanvas = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var m in materials)
+            {
+                if (m is CanvasItemMaterial existingCm)
+                    existingCanvas.Add($"canvas#{(int)existingCm.BlendMode}#{(int)existingCm.LightMode}");
+            }
+            foreach (CanvasItemMaterial.BlendModeEnum bm in Enum.GetValues<CanvasItemMaterial.BlendModeEnum>())
+            {
+                foreach (CanvasItemMaterial.LightModeEnum lm in Enum.GetValues<CanvasItemMaterial.LightModeEnum>())
+                {
+                    if (existingCanvas.Add($"canvas#{(int)bm}#{(int)lm}"))
+                        materials.Add(new CanvasItemMaterial { BlendMode = bm, LightMode = lm });
+                }
+            }
+            materialsCount = materials.Count;
+
             if (materials.Count == 0)
             {
                 WriteMarker();
+                WriteDiag(0, 0, sw.ElapsedMilliseconds, timedOut: false, skippedByMarker: false);
                 return;
+            }
+
+            // Build 1-node-per-step work queue so we never compile multiple pipelines in one frame
+            var work = new List<(Material Mat, WarmupShape Shape)>(materials.Count * 2);
+            foreach (var mat in materials)
+            {
+                if (mat is ParticleProcessMaterial || (mat is ShaderMaterial psm && psm.Shader?.GetMode() == Shader.Mode.Particles))
+                {
+                    work.Add((mat, WarmupShape.GpuParticles));
+                }
+                else if (mat is ShaderMaterial || mat is CanvasItemMaterial)
+                {
+                    work.Add((mat, WarmupShape.Sprite));
+                    work.Add((mat, WarmupShape.Line));
+                    work.Add((mat, WarmupShape.Polygon));
+                    work.Add((mat, WarmupShape.NinePatch));
+                }
+                else
+                {
+                    work.Add((mat, WarmupShape.Sprite));
+                }
             }
 
             // Render directly on tree.Root (behind UI) so Metal/MoltenVK compiles PSOs
             // against the exact swapchain/render-target format of the main window.
-            var host = new Node2D
+            host = new Node2D
             {
                 Position = new Vector2(4f, 4f),
                 Modulate = new Color(1f, 1f, 1f, 0.01f),
@@ -80,93 +193,103 @@ public static class PortShaderWarmup
             img.Fill(Colors.White);
             var tex = ImageTexture.CreateFromImage(img);
 
-            // Also warm up standard CanvasItemMaterial blend modes across Sprite2D/Line2D/Polygon2D
-            foreach (CanvasItemMaterial.BlendModeEnum bm in Enum.GetValues<CanvasItemMaterial.BlendModeEnum>())
-                foreach (CanvasItemMaterial.LightModeEnum lm in Enum.GetValues<CanvasItemMaterial.LightModeEnum>())
-                    materials.Add(new CanvasItemMaterial { BlendMode = bm, LightMode = lm });
-
-            for (int i = 0; i < materials.Count; i += BatchSize)
+            for (int i = 0; i < work.Count; i += BatchSize)
             {
-                var batch = new List<Node>();
-                int end = Math.Min(i + BatchSize, materials.Count);
-                for (int j = i; j < end; j++)
+                if (sw.ElapsedMilliseconds >= MaxWarmupMs)
                 {
-                    try
-                    {
-                        var mat = materials[j];
-                        if (mat is ParticleProcessMaterial || (mat is ShaderMaterial psm && psm.Shader?.GetMode() == Shader.Mode.Particles))
-                        {
-                            var gpu = new GpuParticles2D
-                            {
-                                ProcessMaterial = mat,
-                                Amount = 1,
-                                Emitting = true,
-                                OneShot = false,
-                                Texture = tex,
-                                VisibilityRect = new Rect2(-32, -32, 64, 64)
-                            };
-                            host.AddChild(gpu);
-                            batch.Add(gpu);
-                        }
-                        else
-                        {
-                            var sp = new Sprite2D { Texture = tex, Material = mat };
-                            host.AddChild(sp);
-                            batch.Add(sp);
-
-                            if (mat is ShaderMaterial || mat is CanvasItemMaterial)
-                            {
-                                var line = new Line2D
-                                {
-                                    Points = new[] { Vector2.Zero, new Vector2(2f, 2f) },
-                                    Width = 2f,
-                                    Material = mat
-                                };
-                                host.AddChild(line);
-                                batch.Add(line);
-
-                                var poly = new Polygon2D
-                                {
-                                    Polygon = new[] { Vector2.Zero, new Vector2(2f, 0f), new Vector2(0f, 2f) },
-                                    Material = mat
-                                };
-                                host.AddChild(poly);
-                                batch.Add(poly);
-                                var nine = new NinePatchRect { Texture = tex, Size = new Vector2(4f, 4f), Material = mat };
-                                host.AddChild(nine);
-                                batch.Add(nine);
-                            }
-                        }
-                    }
-                    catch { }
+                    timedOut = true;
+                    Log.Warn($"[PortShaderWarmup] Timeout reached after {nodesWarmed}/{work.Count} nodes ({sw.ElapsedMilliseconds}ms); marking v{WarmupVersion} done");
+                    break;
                 }
+
+                var item = work[i];
+                Node? spawned = SpawnWarmupNode(item.Mat, item.Shape, tex);
+                if (spawned == null)
+                    continue;
+
+                long stepStartMs = sw.ElapsedMilliseconds;
+                host.AddChild(spawned);
                 await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-                foreach (var n in batch)
-                    n.QueueFree();
+                long firstFrameMs = sw.ElapsedMilliseconds - stepStartMs;
+
+                // Rest at least 3 ProcessFrames total per node (+4 extra if compile frame > 33ms)
+                await YieldFrames(tree, 2);
+                if (firstFrameMs > SlowNodeFrameMs)
+                    await YieldFrames(tree, 4);
+
+                spawned.QueueFree();
+                nodesWarmed++;
             }
 
             host.QueueFree();
+            host = null;
             WriteMarker();
-            GD.Print($"[PortShaderWarmup] Done: {materials.Count} materials in {sw.ElapsedMilliseconds}ms");
+            WriteDiag(materialsCount, nodesWarmed, sw.ElapsedMilliseconds, timedOut, skippedByMarker: false);
+            Log.Info($"[PortShaderWarmup] Done (v{WarmupVersion}): {materialsCount} materials, {nodesWarmed} nodes in {sw.ElapsedMilliseconds}ms (timedOut={timedOut})");
         }
         catch (Exception ex)
         {
+            try { host?.QueueFree(); } catch { }
+            WriteMarker();
+            WriteDiag(materialsCount, nodesWarmed, sw.ElapsedMilliseconds, timedOut, skippedByMarker: false);
             GD.PrintErr($"[PortShaderWarmup] Error: {ex.Message}");
         }
     }
 
-    private static async Task<List<Material>> CollectMaterialsAsync(SceneTree tree)
+    private static Node? SpawnWarmupNode(Material mat, WarmupShape shape, ImageTexture tex)
     {
-        var unique = new Dictionary<string, Material>();
+        try
+        {
+            return shape switch
+            {
+                WarmupShape.GpuParticles => new GpuParticles2D
+                {
+                    ProcessMaterial = mat,
+                    Amount = 1,
+                    Emitting = true,
+                    OneShot = false,
+                    Texture = tex,
+                    VisibilityRect = new Rect2(-32, -32, 64, 64)
+                },
+                WarmupShape.Sprite => new Sprite2D { Texture = tex, Material = mat },
+                WarmupShape.Line => new Line2D
+                {
+                    Points = new[] { Vector2.Zero, new Vector2(2f, 2f) },
+                    Width = 2f,
+                    Material = mat
+                },
+                WarmupShape.Polygon => new Polygon2D
+                {
+                    Polygon = new[] { Vector2.Zero, new Vector2(2f, 0f), new Vector2(0f, 2f) },
+                    Material = mat
+                },
+                WarmupShape.NinePatch => new NinePatchRect { Texture = tex, Size = new Vector2(4f, 4f), Material = mat },
+                _ => null
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<List<Material>> CollectMaterialsAsync(SceneTree tree, Stopwatch sw)
+    {
+        var unique = new Dictionary<string, Material>(StringComparer.Ordinal);
         var matPaths = new List<string>();
         CollectPaths("res://shaders", matPaths, false);
         CollectPaths("res://materials", matPaths, false);
         for (int i = 0; i < matPaths.Count; i++)
         {
+            if (sw.ElapsedMilliseconds >= MaxWarmupMs)
+                break;
+            long fileStartMs = sw.ElapsedMilliseconds;
             LoadAndAdd(matPaths[i], unique);
-            if (i % YieldEvery == 0)
-                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            long fileMs = sw.ElapsedMilliseconds - fileStartMs;
+            if ((i + 1) % YieldEvery == 0)
+            {
+                await YieldFrames(tree, fileMs > SlowFileMs ? 4 : 2);
+            }
         }
 
         // Scan only res://scenes/vfx with CacheMode.Ignore so scenes aren't pinned in RAM
@@ -174,6 +297,9 @@ public static class PortShaderWarmup
         CollectPaths("res://scenes/vfx", vfxPaths, true);
         for (int i = 0; i < vfxPaths.Count; i++)
         {
+            if (sw.ElapsedMilliseconds >= MaxWarmupMs)
+                break;
+            long fileStartMs = sw.ElapsedMilliseconds;
             try
             {
                 var packed = ResourceLoader.Load<PackedScene>(vfxPaths[i], null, ResourceLoader.CacheMode.Ignore);
@@ -181,8 +307,11 @@ public static class PortShaderWarmup
                     ExtractFromScene(packed, unique);
             }
             catch { }
-            if (i % YieldEvery == 0)
-                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            long fileMs = sw.ElapsedMilliseconds - fileStartMs;
+            if ((i + 1) % YieldEvery == 0)
+            {
+                await YieldFrames(tree, fileMs > SlowFileMs ? 4 : 2);
+            }
         }
 
         return unique.Values.ToList();
@@ -192,16 +321,62 @@ public static class PortShaderWarmup
     {
         try
         {
-            string key = mat switch
+            string? key;
+            if (mat is ShaderMaterial sm && sm.Shader != null)
             {
-                ShaderMaterial sm when sm.Shader != null => string.IsNullOrEmpty(sm.Shader.ResourcePath) ? sm.Shader.GetRid().ToString() : sm.Shader.ResourcePath,
-                CanvasItemMaterial cm => $"canvas#{(int)cm.BlendMode}#{(int)cm.LightMode}",
-                ParticleProcessMaterial => $"particle#{mat.GetRid()}",
-                _ => string.IsNullOrEmpty(mat.ResourcePath) ? mat.GetRid().ToString() : mat.ResourcePath
-            };
+                if (!string.IsNullOrEmpty(sm.Shader.ResourcePath))
+                {
+                    key = $"shader#{sm.Shader.ResourcePath}";
+                }
+                else
+                {
+                    string code = sm.Shader.Code;
+                    if (string.IsNullOrEmpty(code))
+                        return;
+                    key = $"shader_code#{Fnv1a64(code):x16}";
+                }
+            }
+            else if (mat is CanvasItemMaterial cm)
+            {
+                key = $"canvas#{(int)cm.BlendMode}#{(int)cm.LightMode}";
+            }
+            else if (mat is ParticleProcessMaterial ppm)
+            {
+                key = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "ppm#{0}#{1}#{2}#{3}#{4}#{5}",
+                    (int)ppm.CollisionMode,
+                    ppm.TurbulenceEnabled ? 1 : 0,
+                    (int)ppm.SubEmitterMode,
+                    ppm.AttractorInteractionEnabled ? 1 : 0,
+                    ppm.ColorRamp != null ? 1 : 0,
+                    ppm.AlphaCurve != null ? 1 : 0
+                );
+            }
+            else
+            {
+                if (string.IsNullOrEmpty(mat.ResourcePath))
+                    return;
+                key = $"mat#{mat.ResourcePath}";
+            }
+
             unique.TryAdd(key, mat);
         }
         catch { }
+    }
+
+    private static ulong Fnv1a64(string text)
+    {
+        ulong hash = 14695981039346656037UL;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            hash ^= (byte)(c & 0xFF);
+            hash *= 1099511628211UL;
+            hash ^= (byte)((c >> 8) & 0xFF);
+            hash *= 1099511628211UL;
+        }
+        return hash;
     }
 
     private static void CollectPaths(string dirPath, List<string> outPaths, bool scenesOnly)
