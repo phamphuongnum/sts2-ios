@@ -29,9 +29,10 @@ The workflow fetches three binary archives at build time and verifies each again
 2. **`beforefieldinit` Patch (`tools/BfiPatch`, `tools/TypeFlags`, `tools/BfiScan`):** Restores `BeforeFieldInit` on the 7 types listed in `bfi_types.txt` on the ILC input assembly (`.godot/mono/temp/obj/ExportRelease/ios-arm64/sts2.dll`) so `ModelDb.Init()` does not trigger premature static constructors (`Darv`, `JungleMazeAdventure`, etc.). Verified in CI by `TypeFlags` and `BfiScan --fail-on-problems`.
 3. **FMOD & Spine:** `libspine_godot` and `fmod` are embedded as frameworks. FMOD's flat-namespace undefined symbols are weakened (`tools/weaken_fmod_bind.py`) and loaded by Godot at runtime (`tools/disable_dylib_path.py`).
 4. **Sentry:** Disabled on mobile (`OS.HasFeature("mobile")`) since `sentry-native` is not bundled for iOS.
+5. **External `sts2.pck` (BYOA — `sts2/Sts2PckLoader.m`):** On launch, the app prioritizes `Documents/sts2.pck` (passing `--main-pack` to Godot) and falls back to bundled `sts2.pck`. If missing, an in-app setup screen lets you drop `sts2.pck` in **Files → On My iPhone → Slay the Spire 2** or pick it via `UIDocumentPickerViewController`.
 
 ## Building via GitHub Actions
 
-1. Ensure `sts2.pck.zip`, `sts2-frameworks.zip`, and `spine-godot-ios.zip` match the hashes in `checksums.sha256`.
-2. Go to **Actions → Build iOS IPA → Run workflow** (default `bundle_id`: `com.example.sts2`).
-3. Download `sts2-unsigned.ipa` from the `ios-dev` prerelease, sign it with AltStore, Sideloadly, or `lc sign`, and install on your iOS device.
+1. Ensure `sts2-frameworks.zip` and `spine-godot-ios.zip` (plus `sts2.pck.zip` if building with `bundle_pck=true`) match the hashes in `checksums.sha256`.
+2. Go to **Actions → Build iOS IPA → Run workflow** (defaults: `bundle_id=com.example.sts2`, `bundle_pck=false` for a lightweight ~100–150 MB BYOA shell IPA; set `bundle_pck=true` to embed `sts2.pck`).
+3. Download `sts2-unsigned.ipa` from the `ios-dev` prerelease, sign it with AltStore, Sideloadly, or `lc sign`, install on your iOS device, and provide `sts2.pck` via the iOS **Files** app or the in-app picker.

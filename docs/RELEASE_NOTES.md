@@ -32,6 +32,7 @@ Payload/sts2.app/Info.plist                              {{SIZE_PLIST}}   App ma
 ```
 
 ## Notes
+- **BYOA (`sts2.pck`):** For lightweight shell IPA builds (`bundle_pck=false`), copy your `sts2.pck` into **Files → On My iPhone → Slay the Spire 2** (`Documents/sts2.pck`), or pick it directly from the in-app setup screen on first launch.
 - All frameworks under `Frameworks/` must be signed together with `sts2.app`.
 - **Touch controls:** Long-press (0.55s) = Right-click (card/relic details), two-finger tap = ESC / Back, tap & drag = Left-click / drag.
 - **Saves:** Stored in the app's `Documents` folder. Re-signing without uninstalling preserves save data.

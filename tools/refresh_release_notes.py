@@ -75,13 +75,15 @@ INSTALL_HEADER = [
     (r"^(\|\s*Build\s*\|[^`\n]*`)(\d+)(`[^|\n]*\|\s*)$", "RUN"),
 ]
 
+EXTERNAL_PCK_LABEL = "external (BYOA — Documents/sts2.pck)"
+
 INSTALL_STRUCT = [
     (r"^(Payload/sts2\.app/sts2\s+)([\d,]+)(\s)", "SIZE_STS2"),
     (r"^(Payload/sts2\.app/Frameworks/sts2\.dylib\s+)([\d,]+)(\s)", "SIZE_DYLIB"),
     (r"^(Payload/sts2\.app/Frameworks/libswift_Concurrency\.dylib\s+)([\d,]+)(\s)", "SIZE_SWIFT"),
     (r"^(  libspine_godot\.ios\.template_release\s+)([\d,]+)(\s)", "SIZE_SPINE"),
     (r"^(  fmod\.ios\.template_release\s+)([\d,]+)(\s)", "SIZE_FMOD"),
-    (r"^(Payload/sts2\.app/sts2\.pck\s+)([\d,]+)(\s)", "SIZE_PCK"),
+    (r"^(Payload/sts2\.app/sts2\.pck\s+)([\d,]+|external \(BYOA — Documents/sts2\.pck\))(\s)", "SIZE_PCK"),
     (r"^(Payload/sts2\.app/release_info\.json\s+)([\d,]+)(\s)", "SIZE_RELEASE_INFO"),
     (r"^(Payload/sts2\.app/Info\.plist\s+)([\d,]+)(\s)", "SIZE_PLIST"),
 ]
@@ -101,7 +103,8 @@ def rewrite_install(text: str, values: dict[str, str]) -> tuple[str, list[str]]:
             old = match.group(2)
             if old != new:
                 changes.append("%s: %s -> %s" % (key, old, new))
-            formatted = new.rjust(len(old)) if (pad and len(new) < len(old)) else new
+            should_pad = pad and old[:1].isdigit() and new[:1].isdigit() and len(new) < len(old)
+            formatted = new.rjust(len(old)) if should_pad else new
             return match.group(1) + formatted + match.group(3)
 
         return re.sub(pattern, repl, body, flags=re.MULTILINE)
@@ -211,7 +214,7 @@ def main() -> int:
         "SIZE_SWIFT": "{:,}".format(sizes.get("swift", 0)),
         "SIZE_SPINE": "{:,}".format(sizes.get("spine", 0)),
         "SIZE_FMOD": "{:,}".format(sizes.get("fmod", 0)),
-        "SIZE_PCK": "{:,}".format(sizes.get("pck", 0)),
+        "SIZE_PCK": "{:,}".format(sizes["pck"]) if "pck" in sizes else EXTERNAL_PCK_LABEL,
         "SIZE_RELEASE_INFO": "{:,}".format(sizes.get("release_info", 0)),
         "SIZE_PLIST": "{:,}".format(sizes.get("plist", 0)),
     }

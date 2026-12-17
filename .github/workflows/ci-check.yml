@@ -133,33 +133,50 @@ jobs:
               assert re.match(r"^[0-9a-f]{64}  \S+$", line), f"invalid checksums.sha256 line: {line!r}"
           print(f"checksums.sha256 OK ({len(checksum_lines)} entries)")
 
-          # 5. Smoke-test refresh_release_notes.py against docs/RELEASE_NOTES.md & INSTALL_IOS.md
+          # 5. Smoke-test refresh_release_notes.py in both bundled-pck and BYOA no-pck modes
           with tempfile.TemporaryDirectory() as tmpdir:
               tmp = pathlib.Path(tmpdir)
-              ipa = tmp / "smoke.ipa"
-              with zipfile.ZipFile(ipa, "w") as zf:
-                  for member, size in [
-                      ("Payload/sts2.app/sts2", 123456),
-                      ("Payload/sts2.app/Frameworks/sts2.dylib", 234567),
-                      ("Payload/sts2.app/Frameworks/libswift_Concurrency.dylib", 34567),
-                      ("Payload/sts2.app/Frameworks/libspine_godot.ios.template_release.framework/libspine_godot.ios.template_release", 45678),
-                      ("Payload/sts2.app/Frameworks/fmod.ios.template_release.framework/fmod.ios.template_release", 56789),
-                      ("Payload/sts2.app/sts2.pck", 678901),
-                      ("Payload/sts2.app/release_info.json", 173),
-                      ("Payload/sts2.app/Info.plist", 1646),
-                  ]:
-                      zf.writestr(member, b"\0" * size)
-              inst = tmp / "INSTALL_IOS.md"
-              notes = tmp / "release_notes.md"
-              shutil.copy("INSTALL_IOS.md", inst)
-              common = [
-                  "--ipa", str(ipa),
-                  "--tag", "ios-dev",
-                  "--repo", "phamphuongnum/sts2-ios",
-                  "--run", "12345",
-                  "--sha", "0123456789abcdef0123456789abcdef01234567",
+              base_members = [
+                  ("Payload/sts2.app/sts2", 123456),
+                  ("Payload/sts2.app/Frameworks/sts2.dylib", 234567),
+                  ("Payload/sts2.app/Frameworks/libswift_Concurrency.dylib", 34567),
+                  ("Payload/sts2.app/Frameworks/libspine_godot.ios.template_release.framework/libspine_godot.ios.template_release", 45678),
+                  ("Payload/sts2.app/Frameworks/fmod.ios.template_release.framework/fmod.ios.template_release", 56789),
+                  ("Payload/sts2.app/release_info.json", 173),
+                  ("Payload/sts2.app/Info.plist", 1646),
               ]
-              subprocess.run(["python3", "tools/refresh_release_notes.py", *common, "--install", str(inst), "--out", str(notes)], check=True)
-              subprocess.run(["python3", "tools/refresh_release_notes.py", "--verify", str(inst), *common], check=True)
-          print("refresh_release_notes smoke test OK")
+              for mode, extra in [("with_pck", [("Payload/sts2.app/sts2.pck", 678901)]), ("byoa_no_pck", [])]:
+                  ipa = tmp / f"smoke_{mode}.ipa"
+                  with zipfile.ZipFile(ipa, "w") as zf:
+                      for member, size in base_members + extra:
+                          zf.writestr(member, b"\0" * size)
+                  inst = tmp / f"INSTALL_IOS_{mode}.md"
+                  notes = tmp / f"release_notes_{mode}.md"
+                  shutil.copy("INSTALL_IOS.md", inst)
+                  common = [
+                      "--ipa", str(ipa),
+                      "--tag", "ios-dev",
+                      "--repo", "phamphuongnum/sts2-ios",
+                      "--run", "12345",
+                      "--sha", "0123456789abcdef0123456789abcdef01234567",
+                  ]
+                  subprocess.run(["python3", "tools/refresh_release_notes.py", *common, "--install", str(inst), "--out", str(notes)], check=True)
+                  subprocess.run(["python3", "tools/refresh_release_notes.py", "--verify", str(inst), *common], check=True)
+                  if mode == "byoa_no_pck":
+                      assert "external (BYOA — Documents/sts2.pck)" in notes.read_text(encoding="utf-8")
+                      assert "external (BYOA — Documents/sts2.pck)" in inst.read_text(encoding="utf-8")
+
+              # 6. Dry-run patch_pbxproj.py (--no-pck and default) + patch_app_sources.py
+              for mode, flags in [("default", []), ("no_pck", ["--no-pck"])]:
+                  pbx = tmp / f"project_{mode}.pbxproj"
+                  shutil.copy("sts2.xcodeproj/project.pbxproj", pbx)
+                  subprocess.run(["python3", "tools/patch_pbxproj.py", str(pbx), *flags], check=True)
+                  subprocess.run(["python3", "tools/patch_pbxproj.py", str(pbx), *flags], check=True)
+                  subprocess.run(["python3", "tools/patch_app_sources.py", str(pbx)], check=True)
+                  subprocess.run(["python3", "tools/patch_app_sources.py", str(pbx)], check=True)
+                  txt = pbx.read_text(encoding="utf-8")
+                  assert "Sts2PckLoader.m" in txt
+                  has_pck_res = "D0BCFE7818AEBFEB004A7AAE /* sts2.pck in Resources */," in txt
+                  assert has_pck_res == (mode == "default"), f"unexpected sts2.pck resource state in {mode}"
+          print("refresh_release_notes (with_pck + byoa_no_pck) & pbxproj dry-run OK")
           PY

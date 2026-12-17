@@ -43,6 +43,14 @@ The IPA is **unsigned**. All binaries in `Frameworks/` (`sts2.dylib`, `libspine_
   ./SIGN_IOS.sh "<Signing Identity>" sts2-unsigned.ipa
   ```
 
+## Game Data (`sts2.pck` — BYOA)
+
+Default CI builds produce a lightweight shell IPA (`bundle_pck=false`) without `sts2.pck` embedded:
+
+1. Launch **Slay the Spire 2** once after installing/signing (or open the iOS **Files** app).
+2. Copy your `sts2.pck` (magic header `GDPC`) into **On My iPhone → Slay the Spire 2** (`Documents/sts2.pck`), then tap **"Kiểm tra lại"** — or tap **"Chọn tệp sts2.pck..."** inside the app to import directly from Files / iCloud.
+3. `Documents/sts2.pck` is automatically excluded from iCloud Backup (`NSURLIsExcludedFromBackupKey`) and persists across app updates/re-signing. If a bundled `sts2.pck` is present (`bundle_pck=true`), `Documents/sts2.pck` still takes priority.
+
 ## Controls & Saves
 
 - **Tap / Drag:** Left-click / card drag
