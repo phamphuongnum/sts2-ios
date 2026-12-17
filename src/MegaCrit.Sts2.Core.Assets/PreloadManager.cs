@@ -83,6 +83,7 @@ public static class PreloadManager
 			bool isMultiplayer = RunManager.Instance.NetService.Type.IsMultiplayer();
 			AssetSets.RunSet = new HashSet<string>(GetRunAssetPaths(list, isMultiplayer));
 			await (await LoadAssetSets("characters=" + string.Join(',', list.Select((CharacterModel c) => c.Id.Entry)), AssetSets.CommonAssets, AssetSets.RunSet)).WaitForCompletion();
+			if (PortPlatform.IsIos) await PortShaderWarmup.WarmupAssetPathsAsync(AssetSets.RunSet, 800); // [PORT]
 			GC.Collect();
 		}
 	}
@@ -109,6 +110,7 @@ public static class PreloadManager
 			throw new InvalidOperationException($"Monsters must be generated before preloading combat assets for encounter {encounter.Id}.");
 		}
 		await LoadRoomAssets("Combat Room", GetCombatAssetPaths(encounter, runState));
+		if (PortPlatform.IsIos) await PortShaderWarmup.WarmupAssetPathsAsync(GetCombatAssetPaths(encounter, runState), 450); // [PORT]
 	}
 
 	public static async Task LoadRoomTreasureAssets(ActModel actModel)
