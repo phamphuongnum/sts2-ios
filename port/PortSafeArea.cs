@@ -5,7 +5,10 @@ using Godot;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Nodes.Debug;
 using MegaCrit.Sts2.Core.Nodes.Relics;
+using MegaCrit.Sts2.Core.Nodes.Screens;
+using MegaCrit.Sts2.Core.Nodes.Screens.CardLibrary;
 using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 
 namespace MegaCrit.Sts2.Core.Helpers;
@@ -36,7 +39,7 @@ internal static class PortSafeArea
 	}
 
 	private const double PollIntervalMs = 250.0;
-	private static readonly Vector2 MainMenuButtonsScale = new Vector2(1.25f, 1.25f);
+	private static readonly Vector2 MainMenuButtonsScale = new Vector2(1.15f, 1.15f);
 	private static readonly Vector2 ProfileButtonScale = new Vector2(1.2f, 1.2f);
 
 	private static readonly Dictionary<ulong, ControlBase> _baseOffsets = new Dictionary<ulong, ControlBase>();
@@ -61,6 +64,39 @@ internal static class PortSafeArea
 	public static Vector2 BottomLeftInset => IsIos ? new Vector2(LeftInset, -BottomInset) : Vector2.Zero;
 
 	public static Vector2 BottomRightInset => IsIos ? new Vector2(-RightInset, -BottomInset) : Vector2.Zero;
+
+	/// <summary>
+	/// Returns the iOS safe-area offset for an NBackButton. On NCardLibrary, shifts the button
+	/// past the left filter column to the bottom-left of the card grid so it never overlaps Cost [0]
+	/// or the bottom filter checkboxes. Other submenus keep the standard BottomLeftInset.
+	/// </summary>
+	public static Vector2 GetBackButtonOffset(NBackButton? backButton)
+	{
+		if (!IsIos)
+		{
+			return Vector2.Zero;
+		}
+		if (backButton != null && GodotObject.IsInstanceValid(backButton) && backButton.GetParent() is NCardLibrary lib)
+		{
+			FindCardLibraryPanels(lib, out _, out Control? leftPanel, out _, out Control? cardGrid);
+			float targetX;
+			if (leftPanel != null && leftPanel.Size.X > 100f)
+			{
+				targetX = leftPanel.GlobalPosition.X + leftPanel.Size.X + 12f;
+			}
+			else if (cardGrid != null && cardGrid.GlobalPosition.X > 150f)
+			{
+				targetX = cardGrid.GlobalPosition.X + 8f;
+			}
+			else
+			{
+				targetX = LeftInset + 430f;
+			}
+			float clampedX = Mathf.Clamp(targetX, LeftInset + 380f, 720f);
+			return new Vector2(clampedX, -BottomInset);
+		}
+		return BottomLeftInset;
+	}
 
 	public static void Attach(Window? window)
 	{
@@ -204,10 +240,21 @@ internal static class PortSafeArea
 		{
 			return;
 		}
-		if (node is NTopBar || node is NRelicInventory || node is NCombatUi || node is NMainMenu)
+		if (node is NTopBar || node is NRelicInventory || node is NCombatUi || node is NMainMenu
+			|| node is NDebugInfoLabelManager || node is NInspectCardScreen || node is NCardLibrary)
 		{
 			ulong id = node.GetInstanceId();
 			_trackedRoots[id] = node;
+			if (node is NCardLibrary cardLib)
+			{
+				cardLib.Connect(CanvasItem.SignalName.VisibilityChanged, Callable.From(() =>
+				{
+					if (GodotObject.IsInstanceValid(cardLib) && cardLib.Visible)
+					{
+						Callable.From(() => ApplyNodeIfValid(id)).CallDeferred();
+					}
+				}));
+			}
 			Callable.From(() => ApplyNodeIfValid(id)).CallDeferred();
 		}
 	}
@@ -294,6 +341,15 @@ internal static class PortSafeArea
 					break;
 				case NMainMenu mainMenu:
 					ApplyMainMenu(mainMenu);
+					break;
+				case NDebugInfoLabelManager debugInfo:
+					ApplyDebugInfoLabels(debugInfo);
+					break;
+				case NInspectCardScreen inspectCard:
+					ApplyInspectCardScreen(inspectCard);
+					break;
+				case NCardLibrary cardLibrary:
+					ApplyCardLibrary(cardLibrary);
 					break;
 			}
 		}
@@ -416,6 +472,7 @@ internal static class PortSafeArea
 		Control? menuButtons = mainMenu.GetNodeOrNull<Control>("%MainMenuTextButtons");
 		if (menuButtons != null)
 		{
+			ApplyShift(menuButtons, 0f, -BottomInset * 0.5f);
 			menuButtons.PivotOffset = menuButtons.Size * 0.5f;
 			menuButtons.Scale = MainMenuButtonsScale;
 			Callable.From(() =>
@@ -425,6 +482,167 @@ internal static class PortSafeArea
 					menuButtons.PivotOffset = menuButtons.Size * 0.5f;
 				}
 			}).CallDeferred();
+		}
+	}
+
+	private static void ApplyDebugInfoLabels(NDebugInfoLabelManager dbg)
+	{
+		Control? releaseInfo = dbg.GetNodeOrNull<Control>("%ReleaseInfo");
+		Control? parent = releaseInfo?.GetParent() as Control;
+		if (parent != null && parent != dbg && parent.AnchorLeft > 0.5f
+			&& parent.AnchorRight - parent.AnchorLeft <= 0.5f
+			&& parent.GetNodeOrNull<Control>("%PatchNotesButton") == null)
+		{
+			float dy = parent.AnchorTop < 0.5f ? TopInset : -BottomInset;
+			ApplyShift(parent, -RightInset, dy);
+			return;
+		}
+
+		ShiftDebugLabel(dbg, "%ReleaseInfo");
+		ShiftDebugLabel(dbg, "%ModdedWarning");
+		ShiftDebugLabel(dbg, "%DebugSeed");
+	}
+
+	private static void ShiftDebugLabel(Node dbg, string path)
+	{
+		Control? c = dbg.GetNodeOrNull<Control>(path);
+		if (c != null)
+		{
+			float dy = c.AnchorTop < 0.5f ? TopInset : -BottomInset;
+			ApplyShift(c, -RightInset, dy);
+		}
+	}
+
+	private static void ApplyInspectCardScreen(NInspectCardScreen screen)
+	{
+		float liftY = -BottomInset * 0.5f;
+		Control? upgradeTickbox = screen.GetNodeOrNull<Control>("%Upgrade");
+		Control? upgradeLabel = screen.GetNodeOrNull<Control>("%ShowUpgradeLabel");
+		Control? parent = upgradeTickbox?.GetParent() as Control;
+
+		if (parent != null && parent != screen && parent.AnchorTop > 0.5f && parent.AnchorBottom > 0.5f)
+		{
+			ApplyShift(parent, 0f, liftY);
+			return;
+		}
+
+		if (upgradeTickbox != null)
+		{
+			ApplyShift(upgradeTickbox, 0f, liftY);
+		}
+		if (upgradeLabel != null)
+		{
+			ApplyShift(upgradeLabel, 0f, liftY);
+		}
+	}
+
+	private static void ApplyCardLibrary(NCardLibrary lib)
+	{
+		FindCardLibraryPanels(lib, out Control? lca, out Control? leftPanel, out Control? rightPanel, out _);
+
+		Node? rightInsetAncestor = null;
+		if (lca != null && lca != lib && (lca is Container || lca.AnchorRight - lca.AnchorLeft > 0.5f))
+		{
+			ApplyStretchInsets(lca, LeftInset, TopInset, RightInset, 0f);
+			rightInsetAncestor = lca;
+		}
+		else
+		{
+			if (leftPanel != null)
+			{
+				ApplyShift(leftPanel, LeftInset, TopInset);
+			}
+			if (rightPanel != null)
+			{
+				ApplyStretchInsets(rightPanel, LeftInset, TopInset, RightInset, 0f);
+				rightInsetAncestor = rightPanel;
+			}
+		}
+
+		Control? cardCountLabel = lib.GetNodeOrNull<Control>("%CardCountLabel");
+		if (cardCountLabel != null && (rightInsetAncestor == null
+			|| (cardCountLabel != rightInsetAncestor && !rightInsetAncestor.IsAncestorOf(cardCountLabel))))
+		{
+			ApplyShift(cardCountLabel, -RightInset, TopInset);
+		}
+
+		NBackButton? backBtn = lib.GetNodeOrNull<NBackButton>("BackButton");
+		if (backBtn != null && GodotObject.IsInstanceValid(backBtn))
+		{
+			backBtn.CallDeferred(NBackButton.MethodName.OnWindowChange);
+		}
+	}
+
+	private static void FindCardLibraryPanels(
+		NCardLibrary lib,
+		out Control? lca,
+		out Control? leftPanel,
+		out Control? rightPanel,
+		out Control? cardGrid)
+	{
+		lca = null;
+		leftPanel = null;
+		rightPanel = null;
+		cardGrid = lib.GetNodeOrNull<Control>("%CardGrid");
+		Control? searchBar = lib.GetNodeOrNull<Control>("%SearchBar");
+		if (searchBar == null && cardGrid == null)
+		{
+			return;
+		}
+
+		if (searchBar == null || cardGrid == null)
+		{
+			leftPanel = searchBar?.GetParent() as Control ?? searchBar;
+			rightPanel = cardGrid;
+			return;
+		}
+
+		List<Node> searchChain = new List<Node>();
+		for (Node? cur = searchBar; cur != null; cur = cur.GetParent())
+		{
+			searchChain.Add(cur);
+			if (cur == lib)
+			{
+				break;
+			}
+		}
+
+		List<Node> gridChain = new List<Node>();
+		for (Node? cur = cardGrid; cur != null; cur = cur.GetParent())
+		{
+			gridChain.Add(cur);
+			if (cur == lib)
+			{
+				break;
+			}
+		}
+
+		int sIdx = searchChain.Count - 1;
+		int gIdx = gridChain.Count - 1;
+		Node? common = null;
+		while (sIdx >= 0 && gIdx >= 0 && searchChain[sIdx] == gridChain[gIdx])
+		{
+			common = searchChain[sIdx];
+			sIdx--;
+			gIdx--;
+		}
+
+		lca = common as Control;
+		if (sIdx >= 0)
+		{
+			leftPanel = searchChain[sIdx] as Control;
+		}
+		if (gIdx >= 0)
+		{
+			rightPanel = gridChain[gIdx] as Control;
+		}
+		if (leftPanel == null)
+		{
+			leftPanel = searchBar.GetParent() as Control ?? searchBar;
+		}
+		if (rightPanel == null)
+		{
+			rightPanel = cardGrid;
 		}
 	}
 
