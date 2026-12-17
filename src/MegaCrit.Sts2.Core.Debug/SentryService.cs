@@ -403,6 +403,7 @@ public static class SentryService
 	/// </summary>
 	public static void InitializeForTesting()
 	{
+		if (Godot.OS.HasFeature("mobile")) return; // [PORT]
 		if (IsEnabled)
 		{
 			return;

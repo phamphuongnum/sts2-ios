@@ -97,7 +97,7 @@ public partial class TouchInputAdapter : Node
 		ProcessMode = ProcessModeEnum.Always;
 		try
 		{
-			MegaCrit.Sts2.Core.Audio.AudioExtensionProbe.RunOnce();
+			if (Godot.FileAccess.FileExists("user://enable_audioprobe.txt")) MegaCrit.Sts2.Core.Audio.AudioExtensionProbe.RunOnce(); // [PORT]
 		}
 		catch (System.Exception)
 		{

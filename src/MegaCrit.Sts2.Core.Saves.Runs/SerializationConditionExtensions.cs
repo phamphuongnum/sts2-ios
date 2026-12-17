@@ -20,13 +20,23 @@ public static class SerializationConditionExtensions
 		return null;
 	}
 
+	[UnconditionalSuppressMessage("Trimming", "IL2072", Justification = "Assembly sts2 is rooted via TrimmerRootAssembly in Godot.NET.Sdk iOSNativeAOT.targets; fallback handles trimmed/abstract types safely.")] // [PORT]
+	private static object? CreateDefaultInstanceSafe([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type t) // [PORT]
+	{
+		if (t.IsAbstract || t.IsInterface || t.ContainsGenericParameters) return null;
+		try { return Activator.CreateInstance(t); } catch { return null; }
+	}
+
 	private static object? GetMemberDefaultValue(MemberInfo info)
 	{
-		if (!_defaultTypeCache.TryGetValue(info.DeclaringType, out object value))
+		Type? declaringType = info.DeclaringType; // [PORT]
+		if (declaringType == null) return GetTypeDefaultValue(info.GetUnderlyingType()); // [PORT]
+		if (!_defaultTypeCache.TryGetValue(declaringType, out object value))
 		{
-			value = Activator.CreateInstance(info.DeclaringType);
-			_defaultTypeCache[info.DeclaringType] = value;
+			value = CreateDefaultInstanceSafe(declaringType); // [PORT]
+			_defaultTypeCache[declaringType] = value;
 		}
+		if (value == null) return GetTypeDefaultValue(info.GetUnderlyingType()); // [PORT]
 		return info.MemberType switch
 		{
 			MemberTypes.Field => ((FieldInfo)info).GetValue(value), 

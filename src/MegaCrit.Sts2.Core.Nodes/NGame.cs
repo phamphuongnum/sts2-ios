@@ -656,9 +656,12 @@ public class NGame : Control
 	private async Task GameStartup()
 	{
 		await OneTimeInitialization.ExecuteVeryEarly();
-		Node child = NDevConsole.Create();
-		this.AddChildSafely(child);
-		this.MoveChildSafely(child, GetChildCount() - 1);
+		if (!OS.HasFeature("mobile") || Godot.FileAccess.FileExists("user://enable_devconsole.txt")) // [PORT]
+		{
+			Node child = NDevConsole.Create();
+			this.AddChildSafely(child);
+			this.MoveChildSafely(child, GetChildCount() - 1);
+		}
 		AccountScopeUserDataMigrator.MigrateToUserScopedDirectories();
 		AccountScopeUserDataMigrator.ArchiveLegacyData();
 		ProfileAccountScopeMigrator.MigrateToProfileScopedDirectories();

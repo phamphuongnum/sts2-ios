@@ -1087,6 +1087,7 @@ public static class ModManager
 
 	public static bool HasHarmonyPatches()
 	{
+		if (Godot.OS.HasFeature("mobile")) return false; // [PORT]
 		try
 		{
 			bool valueOrDefault = _hasHarmonyPatches == true;

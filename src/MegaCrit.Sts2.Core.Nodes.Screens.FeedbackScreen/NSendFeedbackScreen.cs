@@ -653,6 +653,7 @@ public class NSendFeedbackScreen : Control, IScreenContext
 	/// </summary>
 	private static async Task<bool> SendFeedback(FeedbackData data, Stream screenshotStream, Stream logsMemoryStream)
 	{
+		if (OS.HasFeature("mobile")) { Log.Warn("Feedback submission disabled on mobile port."); screenshotStream.Close(); logsMemoryStream.Close(); return false; } // [PORT]
 		_ = 2;
 		try
 		{
