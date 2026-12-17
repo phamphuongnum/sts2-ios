@@ -30,6 +30,7 @@ EMBED_FILE_ID = "DEADBEEF3F582BE20003B889"       # Embed Frameworks 拷贝
 FILE_REF_ID = "DEADBEEF4F582BE20003B888"         # PBXFileReference
 GODOT_BUILD_FILE_ID = "DEADBEEF2F582BE20003B888"  # 模板里 sts2.xcframework 的 build file
 GODOT_FILE_REF_ID = "DEADBEEF1F582BE20003B888"    # 模板里 sts2.xcframework 的 file ref
+PCK_BUILD_FILE_ID = "D0BCFE7818AEBFEB004A7AAE"    # PBXResourcesBuildPhase 里的 sts2.pck in Resources
 
 
 def fail(msg):
@@ -51,6 +52,29 @@ def find_line(lines, needle, start=0, end=None):
 
 def insert_after(lines, index, new_line):
     lines.insert(index + 1, new_line)
+
+
+def strip_pck_resource(text):
+    """Remove sts2.pck in Resources (D0BCFE7818AEBFEB004A7AAE) from PBXResourcesBuildPhase."""
+    lines = text.split("\n")
+    phase_idx = find_line(lines, "isa = PBXResourcesBuildPhase;")
+    if phase_idx < 0:
+        fail("PBXResourcesBuildPhase missing")
+    open_idx = find_line(lines, "files = (", phase_idx)
+    if open_idx < 0:
+        fail("PBXResourcesBuildPhase files list missing")
+    close_idx = find_line(lines, ");", open_idx + 1)
+    if close_idx < 0:
+        fail("PBXResourcesBuildPhase files list not closed")
+
+    removed = False
+    out = []
+    for i, line in enumerate(lines):
+        if open_idx < i < close_idx and PCK_BUILD_FILE_ID in line:
+            removed = True
+            continue
+        out.append(line)
+    return "\n".join(out), removed
 
 
 def validate(text):
@@ -84,11 +108,21 @@ def validate(text):
 
 
 def main():
-    if len(sys.argv) < 2:
-        fail("usage: patch_pbxproj.py <project.pbxproj> [framework_dir_name]")
+    no_pck = False
+    positional = []
+    for arg in sys.argv[1:]:
+        if arg == "--no-pck":
+            no_pck = True
+        elif arg.startswith("-"):
+            fail("unknown option: " + arg)
+        else:
+            positional.append(arg)
 
-    pbx = sys.argv[1]
-    fw_name = sys.argv[2] if len(sys.argv) > 2 else "sts2_aot.xcframework"
+    if len(positional) < 1:
+        fail("usage: patch_pbxproj.py <project.pbxproj> [framework_dir_name] [--no-pck]")
+
+    pbx = positional[0]
+    fw_name = positional[1] if len(positional) > 1 else "sts2_aot.xcframework"
     fw_stem = fw_name[: -len(".xcframework")] if fw_name.endswith(".xcframework") else fw_name
 
     if not os.path.isfile(pbx):
@@ -97,79 +131,87 @@ def main():
     with open(pbx, encoding="utf-8") as fh:
         text = fh.read()
 
-    if BUILD_FILE_ID in text:
-        problems = validate(text)
-        if problems:
-            fail("already patched but invalid:\n  " + "\n  ".join(problems))
-        print("already patched, nothing to do")
-        return
+    changed = False
+    messages = []
 
-    lines = text.split("\n")
+    if BUILD_FILE_ID not in text:
+        lines = text.split("\n")
 
-    # 1) PBXBuildFile 两条
-    idx = find_line(lines, "/* End PBXBuildFile section */")
-    if idx < 0:
-        fail("PBXBuildFile section marker missing")
-    lines.insert(idx,
-                 '\t\t%s /* %s in Frameworks */ = {isa = PBXBuildFile; fileRef = %s /* %s */; };'
-                 % (BUILD_FILE_ID, fw_name, FILE_REF_ID, fw_name))
-    lines.insert(idx + 1,
-                 '\t\t%s /* %s in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = %s /* %s */; '
-                 'settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };'
-                 % (EMBED_FILE_ID, fw_name, FILE_REF_ID, fw_name))
+        # 1) PBXBuildFile 两条
+        idx = find_line(lines, "/* End PBXBuildFile section */")
+        if idx < 0:
+            fail("PBXBuildFile section marker missing")
+        lines.insert(idx,
+                     '\t\t%s /* %s in Frameworks */ = {isa = PBXBuildFile; fileRef = %s /* %s */; };'
+                     % (BUILD_FILE_ID, fw_name, FILE_REF_ID, fw_name))
+        lines.insert(idx + 1,
+                     '\t\t%s /* %s in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = %s /* %s */; '
+                     'settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };'
+                     % (EMBED_FILE_ID, fw_name, FILE_REF_ID, fw_name))
 
-    # 2) PBXFileReference
-    idx = find_line(lines, "/* End PBXFileReference section */")
-    if idx < 0:
-        fail("PBXFileReference section marker missing")
-    lines.insert(idx,
-                 '\t\t%s /* %s */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; '
-                 'name = %s; path = "%s"; sourceTree = "<group>"; };'
-                 % (FILE_REF_ID, fw_name, fw_stem, fw_name))
+        # 2) PBXFileReference
+        idx = find_line(lines, "/* End PBXFileReference section */")
+        if idx < 0:
+            fail("PBXFileReference section marker missing")
+        lines.insert(idx,
+                     '\t\t%s /* %s */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; '
+                     'name = %s; path = "%s"; sourceTree = "<group>"; };'
+                     % (FILE_REF_ID, fw_name, fw_stem, fw_name))
 
-    # 3) Frameworks build phase 的 files —— 锚在模板里 sts2.xcframework 的 build file 行
-    anchor = "%s /* sts2.xcframework */," % GODOT_BUILD_FILE_ID
-    idx = find_line(lines, anchor)
-    if idx < 0:
-        fail("Frameworks build phase anchor missing: " + anchor)
-    ind = indent_of(lines[idx])
-    insert_after(lines, idx, "%s%s /* %s in Frameworks */," % (ind, BUILD_FILE_ID, fw_name))
+        # 3) Frameworks build phase 的 files —— 锚在模板里 sts2.xcframework 的 build file 行
+        anchor = "%s /* sts2.xcframework */," % GODOT_BUILD_FILE_ID
+        idx = find_line(lines, anchor)
+        if idx < 0:
+            fail("Frameworks build phase anchor missing: " + anchor)
+        ind = indent_of(lines[idx])
+        insert_after(lines, idx, "%s%s /* %s in Frameworks */," % (ind, BUILD_FILE_ID, fw_name))
 
-    # 4) Frameworks group 的 children —— 锚在模板里 sts2.xcframework 的 file ref 行
-    anchor = "%s /* sts2.xcframework */," % GODOT_FILE_REF_ID
-    idx = find_line(lines, anchor)
-    if idx < 0:
-        fail("Frameworks group anchor missing: " + anchor)
-    ind = indent_of(lines[idx])
-    insert_after(lines, idx, "%s%s /* %s */," % (ind, FILE_REF_ID, fw_name))
+        # 4) Frameworks group 的 children —— 锚在模板里 sts2.xcframework 的 file ref 行
+        anchor = "%s /* sts2.xcframework */," % GODOT_FILE_REF_ID
+        idx = find_line(lines, anchor)
+        if idx < 0:
+            fail("Frameworks group anchor missing: " + anchor)
+        ind = indent_of(lines[idx])
+        insert_after(lines, idx, "%s%s /* %s */," % (ind, FILE_REF_ID, fw_name))
 
-    # 5) Embed Frameworks copy phase 的 files
-    idx = find_line(lines, 'name = "Embed Frameworks";')
-    if idx < 0:
-        fail('"Embed Frameworks" copy phase missing')
-    open_idx = -1
-    for i in range(idx, -1, -1):
-        if "files = (" in lines[i]:
-            open_idx = i
-            break
-    if open_idx < 0:
-        fail("Embed Frameworks files list not found")
-    close_idx = find_line(lines, ");", open_idx + 1)
-    if close_idx < 0:
-        fail("Embed Frameworks files list not closed")
-    ind = indent_of(lines[open_idx + 1]) if close_idx > open_idx + 1 else "\t\t\t\t"
-    lines.insert(close_idx, "%s%s /* %s in Embed Frameworks */," % (ind, EMBED_FILE_ID, fw_name))
+        # 5) Embed Frameworks copy phase 的 files
+        idx = find_line(lines, 'name = "Embed Frameworks";')
+        if idx < 0:
+            fail('"Embed Frameworks" copy phase missing')
+        open_idx = -1
+        for i in range(idx, -1, -1):
+            if "files = (" in lines[i]:
+                open_idx = i
+                break
+        if open_idx < 0:
+            fail("Embed Frameworks files list not found")
+        close_idx = find_line(lines, ");", open_idx + 1)
+        if close_idx < 0:
+            fail("Embed Frameworks files list not closed")
+        ind = indent_of(lines[open_idx + 1]) if close_idx > open_idx + 1 else "\t\t\t\t"
+        lines.insert(close_idx, "%s%s /* %s in Embed Frameworks */," % (ind, EMBED_FILE_ID, fw_name))
 
-    text = "\n".join(lines)
+        text = "\n".join(lines)
+        changed = True
+        messages.append("patched: " + fw_name)
+
+    if no_pck:
+        text, removed = strip_pck_resource(text)
+        if removed:
+            changed = True
+            messages.append("removed sts2.pck from PBXResourcesBuildPhase (--no-pck)")
 
     problems = validate(text)
     if problems:
         fail("patched result is invalid:\n  " + "\n  ".join(problems))
 
-    with open(pbx, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
-
-    print("patched: " + fw_name)
+    if changed:
+        with open(pbx, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        for msg in messages:
+            print(msg)
+    else:
+        print("already patched, nothing to do")
 
 
 if __name__ == "__main__":
