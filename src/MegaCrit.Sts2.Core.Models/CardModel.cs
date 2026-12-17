@@ -1857,6 +1857,7 @@ public abstract class CardModel : AbstractModel
 	/// <param name="skipCardPileVisuals">Skip card pile visuals (tween to/from pile, smoke puff VFX, etc).</param>
 	public async Task OnPlayWrapper(PlayerChoiceContext choiceContext, Creature? target, bool isAutoPlay, ResourceInfo resources, bool skipCardPileVisuals = false)
 	{
+		MegaCrit.Sts2.Core.Helpers.PortHitchProfiler.RecordCardPlay(Id?.Entry); // [PORT]
 		choiceContext.PushModel(this);
 		await CombatManager.Instance.WaitForUnpause();
 		CurrentTarget = target;

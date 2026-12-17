@@ -144,7 +144,9 @@ public class NAudioManager : Node
 	{
 		if (!TestMode.IsOn)
 		{
+			long _portT0 = MegaCrit.Sts2.Core.Helpers.PortHitchProfiler.StartTimer(); // [PORT]
 			_audioNode.Call(_playLoop, path, usesLoopParam);
+			MegaCrit.Sts2.Core.Helpers.PortHitchProfiler.RecordAudioCall("play_loop", path, MegaCrit.Sts2.Core.Helpers.PortHitchProfiler.ElapsedMs(_portT0)); // [PORT]
 		}
 	}
 
@@ -187,7 +189,9 @@ public class NAudioManager : Node
 		{
 			dictionary.Add(parameter.Key, parameter.Value);
 		}
+		long _portT0 = MegaCrit.Sts2.Core.Helpers.PortHitchProfiler.StartTimer(); // [PORT]
 		_audioNode.Call(_playOneShot, path, dictionary, volume);
+		MegaCrit.Sts2.Core.Helpers.PortHitchProfiler.RecordAudioCall("play_one_shot", path, MegaCrit.Sts2.Core.Helpers.PortHitchProfiler.ElapsedMs(_portT0)); // [PORT]
 	}
 
 	public void PlayOneShot(string path, float volume = 1f)

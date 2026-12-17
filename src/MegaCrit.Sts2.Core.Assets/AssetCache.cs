@@ -48,7 +48,9 @@ public class AssetCache
 		{
 			throw new AssetLoadException("Asset previously failed to load: " + path + ". The game installation may be corrupted.");
 		}
+		long _portT0 = MegaCrit.Sts2.Core.Helpers.PortHitchProfiler.StartTimer(); // [PORT]
 		Resource resource = ResourceLoader.Load<Resource>(path, null, ResourceLoader.CacheMode.Reuse);
+		MegaCrit.Sts2.Core.Helpers.PortHitchProfiler.RecordAssetCacheMiss(path, MegaCrit.Sts2.Core.Helpers.PortHitchProfiler.ElapsedMs(_portT0)); // [PORT]
 		if (resource is AtlasTexture)
 		{
 			return resource;

@@ -21,8 +21,11 @@ static void sts2_exclude_transient_documents_from_backup(void) {
         NSArray<NSString *> *relativePaths = @[
             @"logs",
             @"shader_cache",
+            @"vulkan",
             @"warmed_scenes_v1.txt",
+            @"port_warmup_stats_v1.txt",
             @"port_diag.txt",
+            @"hitch_log.txt",
             @"audioprobe.txt",
         ];
         for (NSString *rel in relativePaths) {

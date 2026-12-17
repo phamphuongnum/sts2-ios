@@ -572,6 +572,7 @@ public class NGame : Control
 			PortParticleTuner.Attach(GetTree());
 			PortSafeArea.Attach(_window); // [PORT]
 			PortFpsOverlay.Attach(_window); // [PORT]
+			PortHitchProfiler.Attach(GetTree()); // [PORT]
 			GetTree().ProcessFrame += () => { double now = Time.GetTicksMsec(); PortFrameGovernor.Update(now); PortSafeArea.Poll(now); PortFpsOverlay.Update(now); }; // [PORT]
 		}
 		_window.Connect(Viewport.SignalName.SizeChanged, Callable.From(OnWindowChange));

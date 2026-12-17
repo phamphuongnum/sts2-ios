@@ -110,7 +110,7 @@ public static class PreloadManager
 			throw new InvalidOperationException($"Monsters must be generated before preloading combat assets for encounter {encounter.Id}.");
 		}
 		await LoadRoomAssets("Combat Room", GetCombatAssetPaths(encounter, runState));
-		if (PortPlatform.IsIos) await PortShaderWarmup.WarmupAssetPathsAsync(GetCombatAssetPaths(encounter, runState), 450); // [PORT]
+		if (PortPlatform.IsIos) { await PortShaderWarmup.WarmupAssetPathsAsync(GetCombatAssetPaths(encounter, runState), 450); PortHitchProfiler.OnCombatEntered(); } // [PORT]
 	}
 
 	public static async Task LoadRoomTreasureAssets(ActModel actModel)
