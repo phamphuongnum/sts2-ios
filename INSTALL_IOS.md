@@ -13,7 +13,7 @@
 | Signing | **Unsigned** — must be signed before installing |
 | Game Version | 0.111.1 |
 | Source commit | `532f6ea1e0c6d50792cf41bd8efbf384e79a69d2` |
-| Build | GitHub Actions run `49597420118` (macos-15-intel) |
+| Build | GitHub Actions run `49597420118` (macos-15) |
 | Download | https://github.com/phamphuongnum/sts2-ios/releases/download/ios-dev/sts2-unsigned.ipa |
 
 > Values above are automatically synced and verified by `tools/refresh_release_notes.py --verify` on every CI build.

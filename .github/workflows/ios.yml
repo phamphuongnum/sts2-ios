@@ -12,12 +12,17 @@ on:
         required: false
         type: boolean
         default: false
+      upload_dsym:
+        description: 'Upload dSYM archive as a workflow artifact (enable when debugging crashes)'
+        required: false
+        type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 60
 
     permissions:
@@ -55,9 +60,17 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('sts2.csproj', 'nuget.config', 'tools/**/*.csproj') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-nuget-${{ hashFiles('sts2.csproj', 'nuget.config', 'tools/**/*.csproj') }}
           restore-keys: |
-            ${{ runner.os }}-nuget-
+            ${{ runner.os }}-${{ runner.arch }}-nuget-
+
+      - name: Cache extracted iOS frameworks
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            sts2.xcframework
+            MoltenVK.xcframework
+          key: ${{ runner.os }}-ios-frameworks-${{ hashFiles('checksums.sha256') }}
 
       - name: Fetch sts2.pck and frameworks
         run: |
@@ -234,6 +247,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload dSYM artifact
+        if: ${{ inputs.upload_dsym }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sts2-ios-dsyms

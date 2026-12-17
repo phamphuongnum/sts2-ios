@@ -13,7 +13,7 @@
 | Signing | **Unsigned** (sideload & sign with AltStore / Sideloadly / `lc sign`) |
 | Game Version | 0.111.1 |
 | Source commit | `{{COMMIT}}` |
-| Build | GitHub Actions run `{{RUN}}` |
+| Build | GitHub Actions run `{{RUN}}` (macos-15) |
 | Download | {{DOWNLOAD_URL}} |
 
 ## Bundle Contents
