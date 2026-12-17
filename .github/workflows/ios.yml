@@ -20,6 +20,7 @@ jobs:
       BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'app.scarlet3615.kumquat5811' }}
       GAME_VERSION: v0.111.1
       PCK_TAG: v0.113.1-ios
+      IPA_RELEASE_TAG: ios-dev
       PCK_ASSET: sts2.pck.zip
       FW_TAG: v0.107.1-ios
       FW_ASSET: sts2-frameworks.zip
@@ -112,5 +113,10 @@ jobs:
           zip -0 -qry sts2-unsigned.ipa Payload
           ls -lh sts2-unsigned.ipa
           cd ..
-          gh release view "$PCK_TAG" >/dev/null 2>&1 || gh release create "$PCK_TAG" --title "Slay the Spire 2 iOS ${GITHUB_SHA::7}" --notes "Automated build ${GITHUB_SHA}"
-          gh release upload "$PCK_TAG" build/sts2-unsigned.ipa --clobber
+          RELEASE_NOTES="Automated dev build ${GITHUB_SHA} (run #${GITHUB_RUN_NUMBER})"
+          if gh release view "$IPA_RELEASE_TAG" >/dev/null 2>&1; then
+            gh release edit "$IPA_RELEASE_TAG" --title "Slay the Spire 2 iOS Dev (${GITHUB_SHA::7})" --notes "$RELEASE_NOTES"
+          else
+            gh release create "$IPA_RELEASE_TAG" --prerelease --title "Slay the Spire 2 iOS Dev (${GITHUB_SHA::7})" --notes "$RELEASE_NOTES"
+          fi
+          gh release upload "$IPA_RELEASE_TAG" build/sts2-unsigned.ipa --clobber
