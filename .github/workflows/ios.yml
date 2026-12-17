@@ -7,6 +7,11 @@ on:
         description: 'Bundle Identifier'
         required: false
         default: 'com.example.sts2'
+      bundle_pck:
+        description: 'Bundle sts2.pck inside IPA (false = lightweight BYOA shell IPA)'
+        required: false
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -19,7 +24,8 @@ jobs:
       contents: read
 
     env:
-      BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'com.example.sts2' }}
+      BUNDLE_ID: ${{ inputs.bundle_id || 'com.example.sts2' }}
+      BUNDLE_PCK: ${{ inputs.bundle_pck && 'true' || 'false' }}
       GAME_VERSION: v0.111.1
       # Note: repo Releases currently only hosts sts2.pck.zip under v0.113.1-ios;
       # update PCK_TAG and checksums.sha256 once a dedicated v0.111.1 .pck asset is uploaded.
@@ -67,12 +73,16 @@ jobs:
             printf '%s\n' "$line" | shasum -a 256 -c -
           }
 
-          if [ ! -f sts2.pck ]; then
-            curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$PCK_ASSET" \
-              "https://github.com/${{ github.repository }}/releases/download/${PCK_TAG}/${PCK_ASSET}"
-            verify_sha256 "$PCK_ASSET"
-            unzip -q "$PCK_ASSET" -d .
-            rm -f "$PCK_ASSET"
+          if [ "${BUNDLE_PCK}" = "true" ]; then
+            if [ ! -f sts2.pck ]; then
+              curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$PCK_ASSET" \
+                "https://github.com/${{ github.repository }}/releases/download/${PCK_TAG}/${PCK_ASSET}"
+              verify_sha256 "$PCK_ASSET"
+              unzip -q "$PCK_ASSET" -d .
+              rm -f "$PCK_ASSET"
+            fi
+          else
+            echo "Skipping sts2.pck.zip download (BUNDLE_PCK=false; lightweight BYOA shell IPA mode)"
           fi
 
           if [ ! -d sts2.xcframework ] || [ ! -d MoltenVK.xcframework ]; then
@@ -153,7 +163,11 @@ jobs:
           set -euo pipefail
           rm -rf sts2_aot.xcframework
           xcodebuild -create-xcframework -library "$PWD/out-ios-arm64/sts2.dylib" -output "$PWD/sts2_aot.xcframework"
-          python3 tools/patch_pbxproj.py sts2.xcodeproj/project.pbxproj
+          if [ "${BUNDLE_PCK}" = "true" ]; then
+            python3 tools/patch_pbxproj.py sts2.xcodeproj/project.pbxproj
+          else
+            python3 tools/patch_pbxproj.py sts2.xcodeproj/project.pbxproj --no-pck
+          fi
           python3 tools/patch_app_sources.py sts2.xcodeproj/project.pbxproj
           bash tools/archive_unsigned.sh "$BUNDLE_ID"
           APP="build/sts2.xcarchive/Products/Applications/sts2.app"
