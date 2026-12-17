@@ -62,8 +62,9 @@ jobs:
         run: |
           set -euo pipefail
           bash -n SIGN_IOS.sh BUILD_MACOS.sh tools/archive_unsigned.sh
-          python3 -m py_compile tools/*.py
+          python3 -m py_compile tools/*.py tools/byoa/*.py
           python3 tools/check_port_hooks.py
+          python3 tools/byoa/test_pck_roundtrip.py
 
       - name: Validate YAML workflows, plists, UTF-8 BOM, checksums, and release notes
         run: |
