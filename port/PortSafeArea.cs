@@ -489,7 +489,7 @@ internal static class PortSafeArea
 	{
 		Control? releaseInfo = dbg.GetNodeOrNull<Control>("%ReleaseInfo");
 		Control? parent = releaseInfo?.GetParent() as Control;
-		if (parent != null && parent != dbg && parent.AnchorLeft > 0.5f
+		if (parent != null && !ReferenceEquals(parent, dbg) && parent.AnchorLeft > 0.5f
 			&& parent.AnchorRight - parent.AnchorLeft <= 0.5f
 			&& parent.GetNodeOrNull<Control>("%PatchNotesButton") == null)
 		{
