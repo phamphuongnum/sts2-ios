@@ -3,12 +3,12 @@
 
 Usage:
     GH_TOKEN=xxx python3 tools/refresh_release_notes.py \
-        --ipa build/sts2-unsigned.ipa --tag v0.113.1-ios --repo phamphuongnum/sts2-ios \
+        --ipa build/sts2-unsigned.ipa --tag ios-dev --repo phamphuongnum/sts2-ios \
         --run 123456789 --sha <commit>
 
-    # Verify mode (CI gate; exits 1 if INSTALL_IOS.md is stale):
+    # Verify mode (CI gate; exits 1 if INSTALL_IOS.md is stale or missing expected rows):
     python3 tools/refresh_release_notes.py --verify INSTALL_IOS.md \
-        --ipa build/sts2-unsigned.ipa --tag v0.113.1-ios --repo phamphuongnum/sts2-ios
+        --ipa build/sts2-unsigned.ipa --tag ios-dev --repo phamphuongnum/sts2-ios
 """
 
 from __future__ import annotations
@@ -51,12 +51,7 @@ def member_sizes(ipa: Path) -> dict[str, int]:
                  "libspine_godot.ios.template_release",
         "fmod": "Payload/sts2.app/Frameworks/fmod.ios.template_release.framework/"
                 "fmod.ios.template_release",
-        "appex": "Payload/sts2.app/PlugIns/Sts2Island.appex/Sts2Island",
-        "appex_plist": "Payload/sts2.app/PlugIns/Sts2Island.appex/Info.plist",
         "pck": "Payload/sts2.app/sts2.pck",
-        "watcher": "Payload/sts2.app/Watcher.pck",
-        "regent_art": "Payload/sts2.app/RegentArt.pck",
-        "regent_fem": "Payload/sts2.app/RegentFemArt.pck",
         "release_info": "Payload/sts2.app/release_info.json",
         "plist": "Payload/sts2.app/Info.plist",
     }
@@ -86,14 +81,9 @@ INSTALL_STRUCT = [
     (r"^(Payload/sts2\.app/Frameworks/libswift_Concurrency\.dylib\s+)([\d,]+)(\s)", "SIZE_SWIFT"),
     (r"^(  libspine_godot\.ios\.template_release\s+)([\d,]+)(\s)", "SIZE_SPINE"),
     (r"^(  fmod\.ios\.template_release\s+)([\d,]+)(\s)", "SIZE_FMOD"),
-    (r"^(Payload/sts2\.app/PlugIns/Sts2Island\.appex/Sts2Island\s+)([\d,]+)(\s)", "SIZE_APPEX"),
-    (r"^(Payload/sts2\.app/PlugIns/Sts2Island\.appex/Info\.plist\s+)([\d,]+)(\s)", "SIZE_APPEX_PLIST"),
     (r"^(Payload/sts2\.app/sts2\.pck\s+)([\d,]+)(\s)", "SIZE_PCK"),
-    (r"^(Payload/sts2\.app/Watcher\.pck\s+)([\d,]+)(\s)", "SIZE_WATCHER"),
-    (r"^(Payload/sts2\.app/RegentArt\.pck\s+)([\d,]+)(\s)", "SIZE_REGENT_ART"),
-    (r"^(Payload/sts2\.app/RegentFemArt\.pck\s+)([\d,]+)(\s)", "SIZE_REGENT_FEM"),
     (r"^(Payload/sts2\.app/release_info\.json\s+)([\d,]+)(\s)", "SIZE_RELEASE_INFO"),
-    (r"^(Payload/sts2\.app/Info\.plist\s+)([\d,]+)(\s*)$", "SIZE_PLIST"),
+    (r"^(Payload/sts2\.app/Info\.plist\s+)([\d,]+)(\s)", "SIZE_PLIST"),
 ]
 
 
@@ -101,7 +91,7 @@ def rewrite_install(text: str, values: dict[str, str]) -> tuple[str, list[str]]:
     """Update dynamic metrics in INSTALL_IOS.md from build values."""
     changes: list[str] = []
 
-    def apply(pattern: str, key: str, body: str) -> str:
+    def apply(pattern: str, key: str, body: str, pad: bool) -> str:
         if key not in values:
             changes.append("%s: skipped (not in ipa)" % key)
             return body
@@ -111,13 +101,15 @@ def rewrite_install(text: str, values: dict[str, str]) -> tuple[str, list[str]]:
             old = match.group(2)
             if old != new:
                 changes.append("%s: %s -> %s" % (key, old, new))
-            padded = new.rjust(len(old)) if len(new) < len(old) else new
-            return match.group(1) + padded + match.group(3)
+            formatted = new.rjust(len(old)) if (pad and len(new) < len(old)) else new
+            return match.group(1) + formatted + match.group(3)
 
         return re.sub(pattern, repl, body, flags=re.MULTILINE)
 
-    for pattern, key in INSTALL_HEADER + INSTALL_STRUCT:
-        text = apply(pattern, key, text)
+    for pattern, key in INSTALL_HEADER:
+        text = apply(pattern, key, text, pad=False)
+    for pattern, key in INSTALL_STRUCT:
+        text = apply(pattern, key, text, pad=True)
     return text, changes
 
 
@@ -128,13 +120,18 @@ def verify_install(text: str, values: dict[str, str]) -> list[str]:
     def check(pattern: str, key: str) -> None:
         if key not in values:
             return
+        matched = False
 
         def repl(match: re.Match[str]) -> str:
+            nonlocal matched
+            matched = True
             if match.group(2) != values[key]:
                 bad.append("%s: file has %s, ipa has %s" % (key, match.group(2), values[key]))
             return match.group(0)
 
         re.sub(pattern, repl, text, flags=re.MULTILINE)
+        if not matched:
+            bad.append("%s: expected row missing from install doc" % key)
 
     for pattern, key in INSTALL_HEADER + INSTALL_STRUCT:
         check(pattern, key)
@@ -214,12 +211,7 @@ def main() -> int:
         "SIZE_SWIFT": "{:,}".format(sizes.get("swift", 0)),
         "SIZE_SPINE": "{:,}".format(sizes.get("spine", 0)),
         "SIZE_FMOD": "{:,}".format(sizes.get("fmod", 0)),
-        "SIZE_APPEX": "{:,}".format(sizes.get("appex", 0)),
-        "SIZE_APPEX_PLIST": "{:,}".format(sizes.get("appex_plist", 0)),
         "SIZE_PCK": "{:,}".format(sizes.get("pck", 0)),
-        "SIZE_WATCHER": "{:,}".format(sizes.get("watcher", 0)),
-        "SIZE_REGENT_ART": "{:,}".format(sizes.get("regent_art", 0)),
-        "SIZE_REGENT_FEM": "{:,}".format(sizes.get("regent_fem", 0)),
         "SIZE_RELEASE_INFO": "{:,}".format(sizes.get("release_info", 0)),
         "SIZE_PLIST": "{:,}".format(sizes.get("plist", 0)),
     }

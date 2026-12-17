@@ -8,10 +8,10 @@
 | Size | {{SIZE}} |
 | SHA256 | `{{SHA256}}` |
 | MD5 | `{{MD5}}` |
-| Bundle ID | `app.scarlet3615.kumquat5811` |
+| Bundle ID | `com.example.sts2` |
 | Min iOS | iOS 14.0+ (arm64 devices only) |
 | Signing | **Unsigned** (sideload & sign with AltStore / Sideloadly / `lc sign`) |
-| Game Version | 0.113.1 |
+| Game Version | 0.111.1 |
 | Source commit | `{{COMMIT}}` |
 | Build | GitHub Actions run `{{RUN}}` |
 | Download | {{DOWNLOAD_URL}} |
@@ -21,16 +21,14 @@
 ```
 Payload/sts2.app/sts2                                    {{SIZE_STS2}}   Godot 4.5.1 Mono iOS runtime
 Payload/sts2.app/Frameworks/sts2.dylib                  {{SIZE_DYLIB}}   .NET 9 NativeAOT game logic
-Payload/sts2.app/Frameworks/libswift_Concurrency.dylib      7,741,808   Swift concurrency runtime
+Payload/sts2.app/Frameworks/libswift_Concurrency.dylib  {{SIZE_SWIFT}}   Swift concurrency runtime
 Payload/sts2.app/Frameworks/libspine_godot.ios.template_release.framework/
-  libspine_godot.ios.template_release                       1,273,248   Spine 4.2 animations
+  libspine_godot.ios.template_release                   {{SIZE_SPINE}}   Spine 4.2 animations
 Payload/sts2.app/Frameworks/fmod.ios.template_release.framework/
-  fmod.ios.template_release                                 4,287,144   FMOD audio engine
+  fmod.ios.template_release                              {{SIZE_FMOD}}   FMOD audio engine
 Payload/sts2.app/sts2.pck                                {{SIZE_PCK}}   Base game assets
-Payload/sts2.app/Watcher.pck                               18,610,100   Watcher character pack
-Payload/sts2.app/RegentArt.pck                             34,585,560   Regent art pack
-Payload/sts2.app/RegentFemArt.pck                          62,555,600   Regent alternate art pack
-Payload/sts2.app/release_info.json                                167   Build metadata
+Payload/sts2.app/release_info.json                  {{SIZE_RELEASE_INFO}}   Build metadata
+Payload/sts2.app/Info.plist                              {{SIZE_PLIST}}   App manifest
 ```
 
 ## Notes
