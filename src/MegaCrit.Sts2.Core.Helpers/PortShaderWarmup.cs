@@ -4,12 +4,13 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using MegaCrit.Sts2.Core.Logging;
 
 namespace MegaCrit.Sts2.Core.Helpers;
 
 public static class PortShaderWarmup
 {
-    private const int WarmupVersion = 8;
+    private const int WarmupVersion = 9;
     private const int BatchSize = 6;
     private const int YieldEvery = 4;
     private static bool _started;
@@ -57,6 +58,7 @@ public static class PortShaderWarmup
             await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
             var materials = await CollectMaterialsAsync(tree);
+            Log.Info($"[PortShaderWarmup] Collected {materials.Count} unique materials (v{WarmupVersion})");
             if (materials.Count == 0)
             {
                 WriteMarker();
@@ -192,10 +194,10 @@ public static class PortShaderWarmup
         {
             string key = mat switch
             {
-                ShaderMaterial sm when sm.Shader != null => sm.Shader.ResourcePath ?? sm.Shader.GetRid().ToString(),
+                ShaderMaterial sm when sm.Shader != null => string.IsNullOrEmpty(sm.Shader.ResourcePath) ? sm.Shader.GetRid().ToString() : sm.Shader.ResourcePath,
                 CanvasItemMaterial cm => $"canvas#{(int)cm.BlendMode}#{(int)cm.LightMode}",
                 ParticleProcessMaterial => $"particle#{mat.GetRid()}",
-                _ => mat.ResourcePath ?? mat.GetRid().ToString()
+                _ => string.IsNullOrEmpty(mat.ResourcePath) ? mat.GetRid().ToString() : mat.ResourcePath
             };
             unique.TryAdd(key, mat);
         }
