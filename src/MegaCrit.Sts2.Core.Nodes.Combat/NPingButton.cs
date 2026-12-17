@@ -209,7 +209,7 @@ public class NPingButton : NButton
 
 	private Tween? _hoverTween;
 
-	private Vector2 ShowPos => _showPosRatio * _viewport.GetVisibleRect().Size;
+	private Vector2 ShowPos => _showPosRatio * _viewport.GetVisibleRect().Size + PortSafeArea.BottomRightInset; // [PORT]
 
 	private Vector2 HidePos => _hidePosRatio * _viewport.GetVisibleRect().Size;
 

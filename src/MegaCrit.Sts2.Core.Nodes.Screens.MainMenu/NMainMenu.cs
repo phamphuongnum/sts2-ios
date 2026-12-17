@@ -867,6 +867,7 @@ public class NMainMenu : Control, IScreenContext
 
 	private void OnWindowChange(bool isAspectRatioAuto)
 	{
+		if (OS.HasFeature("ios") || OS.GetName() == "iOS") return; // [PORT]
 		if (isAspectRatioAuto)
 		{
 			float num = (float)_window.Size.X / (float)_window.Size.Y;

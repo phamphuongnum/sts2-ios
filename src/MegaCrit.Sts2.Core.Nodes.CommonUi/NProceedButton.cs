@@ -249,7 +249,7 @@ public class NProceedButton : NButton
 
 	protected override string[] Hotkeys => new string[1] { MegaInput.confirm };
 
-	private Vector2 ShowPos => _showPosRatio * _viewport.GetVisibleRect().Size;
+	private Vector2 ShowPos => _showPosRatio * _viewport.GetVisibleRect().Size + PortSafeArea.BottomRightInset; // [PORT]
 
 	private Vector2 HidePos => _hidePosRatio * _viewport.GetVisibleRect().Size;
 

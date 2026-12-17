@@ -206,7 +206,7 @@ public class NBackButton : NButton
 
 	private void OnWindowChange()
 	{
-		_showPos = new Vector2(0f, GetWindow().ContentScaleSize.Y) - _posOffset;
+		_showPos = new Vector2(0f, GetWindow().ContentScaleSize.Y) - _posOffset + PortSafeArea.BottomLeftInset; // [PORT]
 		_hidePos = _showPos + _hideOffset;
 		Position = (_isEnabled ? _showPos : _hidePos);
 	}

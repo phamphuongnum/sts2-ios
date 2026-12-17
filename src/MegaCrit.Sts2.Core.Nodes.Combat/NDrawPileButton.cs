@@ -66,7 +66,7 @@ public class NDrawPileButton : NCombatCardPile
 
 	protected override void SetAnimInOutPositions()
 	{
-		_showPosition = Position;
+		_showPosition = Position + MegaCrit.Sts2.Core.Helpers.PortSafeArea.BottomLeftInset; // [PORT]
 		_hidePosition = Position + new Vector2(-150f, 100f);
 	}
 

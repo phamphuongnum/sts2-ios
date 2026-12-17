@@ -323,6 +323,7 @@ public class NCombatUi : Control
 		if (me.Character.ShouldAlwaysShowStarCounter)
 		{
 			EnergyCounterContainer.SetPosition(new Vector2(100f, 806f), keepOffsets: true);
+			PortSafeArea.RefreshCombatEnergy(EnergyCounterContainer); // [PORT]
 		}
 		_energyCounter = NEnergyCounter.Create(me);
 		EnergyCounterContainer.AddChildSafely(_energyCounter);

@@ -1,27 +1,46 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Nodes.Relics;
+using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 
 namespace MegaCrit.Sts2.Core.Helpers;
 
 /// <summary>
-/// Fits the entire 2D logical canvas inside iOS safe-area insets by setting the root
-/// Window's GlobalCanvasTransform (uniform scale + centered translation).
-///
-/// Verified against Godot 4.5.1-stable source:
-/// - DisplayServerAppleEmbedded::get_display_safe_area() returns physical screen pixels
-///   (UIEdgeInsets * screen_get_scale()), matching DisplayServer.WindowGetSize() and
-///   Window.GetStretchTransform().
-/// - Window::get_final_transform() = window_transform * stretch_transform * global_canvas_transform.
-/// - Viewport::_make_input_local(), Viewport::get_mouse_position(), and CanvasItem::get_global_mouse_position()
-///   all invert get_final_transform(), keeping Control hit-testing, NMouseCardPlay, NTargetingArrow,
-///   and NHoverTipSet mathematically aligned with the rendered canvas.
+/// Fallback B (HUD-only safe insets) for iOS displays with notch / Dynamic Island / home indicator.
+/// Keeps Window.GlobalCanvasTransform at Transform2D.Identity so full-screen backgrounds,
+/// OverlayBackstop modals (e.g. Loot!), and NTransition always fill 100% of the viewport without
+/// black letterboxing or edge gaps, while insetting edge-anchored HUD clusters using logical
+/// safe-area insets derived from DisplayServer.GetDisplaySafeArea().
 /// </summary>
 internal static class PortSafeArea
 {
+	private readonly struct ControlBase
+	{
+		public readonly float Left;
+		public readonly float Top;
+		public readonly float Right;
+		public readonly float Bottom;
+
+		public ControlBase(Control c)
+		{
+			Left = c.OffsetLeft;
+			Top = c.OffsetTop;
+			Right = c.OffsetRight;
+			Bottom = c.OffsetBottom;
+		}
+	}
+
 	private const double PollIntervalMs = 250.0;
-	private const float MinScale = 0.5f;
+	private static readonly Vector2 MainMenuButtonsScale = new Vector2(1.25f, 1.25f);
+	private static readonly Vector2 ProfileButtonScale = new Vector2(1.2f, 1.2f);
+
+	private static readonly Dictionary<ulong, ControlBase> _baseOffsets = new Dictionary<ulong, ControlBase>();
+	private static readonly Dictionary<ulong, Node> _trackedRoots = new Dictionary<ulong, Node>();
 
 	private static Window? _window;
 	private static bool _attached;
@@ -30,6 +49,18 @@ internal static class PortSafeArea
 	private static DisplayServer.ScreenOrientation _lastOrientation = (DisplayServer.ScreenOrientation)(-1);
 
 	private static bool IsIos => OS.HasFeature("ios") || OS.GetName() == "iOS";
+
+	public static float LeftInset { get; private set; }
+
+	public static float TopInset { get; private set; }
+
+	public static float RightInset { get; private set; }
+
+	public static float BottomInset { get; private set; }
+
+	public static Vector2 BottomLeftInset => IsIos ? new Vector2(LeftInset, -BottomInset) : Vector2.Zero;
+
+	public static Vector2 BottomRightInset => IsIos ? new Vector2(-RightInset, -BottomInset) : Vector2.Zero;
 
 	public static void Attach(Window? window)
 	{
@@ -40,22 +71,13 @@ internal static class PortSafeArea
 		_attached = true;
 		_window = window;
 
-		try
-		{
-			RenderingServer.SetDefaultClearColor(Colors.Black);
-		}
-		catch (Exception ex)
-		{
-			Log.Warn("[PortSafeArea] Could not set default clear color: " + ex.Message);
-		}
+		window.GlobalCanvasTransform = Transform2D.Identity;
 
-		Vector2I winSize = SafeWindowSize();
-		Rect2 visible = window.GetVisibleRect();
-		Rect2I safe = SafeAreaPixels();
-		Log.Info(string.Format(
-			CultureInfo.InvariantCulture,
-			"[PortSafeArea] Startup attach: windowSize={0} visibleRect={1} safeArea={2} scale=1.0000 origin=(0, 0)",
-			winSize, visible, safe));
+		SceneTree? tree = window.GetTree();
+		if (tree != null)
+		{
+			tree.NodeAdded += OnNodeAdded;
+		}
 
 		window.Connect(Viewport.SignalName.SizeChanged, Callable.From(() => Apply(window)));
 		Apply(window);
@@ -69,6 +91,9 @@ internal static class PortSafeArea
 			return;
 		}
 
+		// Always keep root canvas full-screen (no black box on popups or transitions).
+		window.GlobalCanvasTransform = Transform2D.Identity;
+
 		Vector2I winSize = SafeWindowSize();
 		Rect2 visible = window.GetVisibleRect();
 		Rect2I safe = SafeAreaPixels();
@@ -77,7 +102,7 @@ internal static class PortSafeArea
 		{
 			Log.Info(string.Format(
 				CultureInfo.InvariantCulture,
-				"[PortSafeArea] Apply skipped (zero rect): windowSize={0} visibleRect={1} safeArea={2} scale=1.0000 origin=(0, 0)",
+				"[PortSafeArea] Apply skipped (zero rect): windowSize={0} visibleRect={1} safeArea={2}",
 				winSize, visible, safe));
 			return;
 		}
@@ -99,32 +124,16 @@ internal static class PortSafeArea
 			stretchInv = Transform2D.Identity;
 		}
 
-		Vector2 safeCanvasPos = stretchInv * new Vector2(safe.Position.X, safe.Position.Y);
-		Vector2 safeCanvasSize = stretchInv.BasisXform(new Vector2(safe.Size.X, safe.Size.Y));
+		Vector2 safeTopLeft = stretchInv * new Vector2(safe.Position.X, safe.Position.Y);
+		Vector2 safeBottomRight = stretchInv * new Vector2(safe.Position.X + safe.Size.X, safe.Position.Y + safe.Size.Y);
 
-		if (safeCanvasSize.X <= 0f || safeCanvasSize.Y <= 0f)
-		{
-			return;
-		}
+		float maxH = visible.Size.X * 0.2f;
+		float maxV = visible.Size.Y * 0.15f;
 
-		float scaleX = safeCanvasSize.X / visible.Size.X;
-		float scaleY = safeCanvasSize.Y / visible.Size.Y;
-		float scale = Mathf.Clamp(Mathf.Min(scaleX, scaleY), MinScale, 1.0f);
-
-		Vector2 scaledCanvas = visible.Size * scale;
-		Vector2 origin = safeCanvasPos + (safeCanvasSize - scaledCanvas) * 0.5f;
-
-		// Avoid micro-drift when the safe area already covers the full screen (e.g. non-notched iPad).
-		if (Mathf.Abs(1.0f - scale) < 1e-4f && origin.LengthSquared() < 0.25f)
-		{
-			scale = 1.0f;
-			origin = Vector2.Zero;
-		}
-
-		window.GlobalCanvasTransform = new Transform2D(
-			new Vector2(scale, 0f),
-			new Vector2(0f, scale),
-			origin);
+		LeftInset = Mathf.Clamp(safeTopLeft.X, 0f, maxH);
+		TopInset = Mathf.Clamp(safeTopLeft.Y, 0f, maxV);
+		RightInset = Mathf.Clamp(visible.Size.X - safeBottomRight.X, 0f, maxH);
+		BottomInset = Mathf.Clamp(visible.Size.Y - safeBottomRight.Y, 0f, maxV);
 
 		_lastSafeArea = safe;
 		try
@@ -137,8 +146,10 @@ internal static class PortSafeArea
 
 		Log.Info(string.Format(
 			CultureInfo.InvariantCulture,
-			"[PortSafeArea] Apply: windowSize={0} visibleRect={1} safeArea={2} scale={3:0.0000} origin={4}",
-			winSize, visible, safe, scale, origin));
+			"[PortSafeArea] HUD insets: windowSize={0} visibleRect={1} safeArea={2} insets=(L={3:0.0}, T={4:0.0}, R={5:0.0}, B={6:0.0})",
+			winSize, visible, safe, LeftInset, TopInset, RightInset, BottomInset));
+
+		ReapplyAllTracked();
 	}
 
 	/// <summary>
@@ -171,6 +182,300 @@ internal static class PortSafeArea
 		{
 			Apply(_window);
 		}
+	}
+
+	/// <summary>
+	/// Re-captures base offsets for EnergyCounterContainer after game code explicitly repositions it
+	/// (e.g. Regent character with star counter in NCombatUi.Activate), then applies safe-area shift.
+	/// </summary>
+	public static void RefreshCombatEnergy(Control? energyContainer)
+	{
+		if (!IsIos || energyContainer == null || !GodotObject.IsInstanceValid(energyContainer))
+		{
+			return;
+		}
+		_baseOffsets.Remove(energyContainer.GetInstanceId());
+		ApplyShift(energyContainer, LeftInset, -BottomInset);
+	}
+
+	private static void OnNodeAdded(Node node)
+	{
+		if (!IsIos || node == null)
+		{
+			return;
+		}
+		if (node is NTopBar || node is NRelicInventory || node is NCombatUi || node is NMainMenu)
+		{
+			ulong id = node.GetInstanceId();
+			_trackedRoots[id] = node;
+			Callable.From(() => ApplyNodeIfValid(id)).CallDeferred();
+		}
+	}
+
+	private static void ApplyNodeIfValid(ulong id)
+	{
+		if (!_trackedRoots.TryGetValue(id, out Node? node))
+		{
+			return;
+		}
+		if (node == null || !GodotObject.IsInstanceValid(node) || !node.IsInsideTree())
+		{
+			_trackedRoots.Remove(id);
+			return;
+		}
+		ApplyNode(node);
+	}
+
+	private static void ReapplyAllTracked()
+	{
+		if (_trackedRoots.Count == 0)
+		{
+			return;
+		}
+		List<ulong>? stale = null;
+		foreach (KeyValuePair<ulong, Node> kv in _trackedRoots)
+		{
+			if (kv.Value == null || !GodotObject.IsInstanceValid(kv.Value) || !kv.Value.IsInsideTree())
+			{
+				stale ??= new List<ulong>();
+				stale.Add(kv.Key);
+				continue;
+			}
+			ApplyNode(kv.Value);
+		}
+		if (stale != null)
+		{
+			foreach (ulong id in stale)
+			{
+				_trackedRoots.Remove(id);
+			}
+		}
+		PruneBaseOffsets();
+	}
+
+	private static void PruneBaseOffsets()
+	{
+		if (_baseOffsets.Count < 64)
+		{
+			return;
+		}
+		List<ulong>? stale = null;
+		foreach (ulong id in _baseOffsets.Keys)
+		{
+			if (!GodotObject.IsInstanceIdValid(id))
+			{
+				stale ??= new List<ulong>();
+				stale.Add(id);
+			}
+		}
+		if (stale != null)
+		{
+			foreach (ulong id in stale)
+			{
+				_baseOffsets.Remove(id);
+			}
+		}
+	}
+
+	private static void ApplyNode(Node node)
+	{
+		try
+		{
+			switch (node)
+			{
+				case NTopBar topBar:
+					ApplyTopBar(topBar);
+					break;
+				case NRelicInventory relics:
+					ApplyRelicInventory(relics);
+					break;
+				case NCombatUi combatUi:
+					ApplyCombatUi(combatUi);
+					break;
+				case NMainMenu mainMenu:
+					ApplyMainMenu(mainMenu);
+					break;
+			}
+		}
+		catch (Exception ex)
+		{
+			Log.Warn($"[PortSafeArea] ApplyNode({node.GetType().Name}) error: {ex.Message}");
+		}
+	}
+
+	private static void ApplyTopBar(NTopBar topBar)
+	{
+		Control? portrait = topBar.GetNodeOrNull<Control>("%TopBarPortrait");
+		Control? pause = topBar.GetNodeOrNull<Control>("%PauseButton");
+		Control? leftParent = portrait?.GetParent() as Control;
+		Control? rightParent = pause?.GetParent() as Control;
+
+		if (leftParent != null && leftParent != topBar && leftParent == rightParent)
+		{
+			// Single inner content container (stone background remains full-width sibling)
+			ApplyStretchOrShift(leftParent, LeftInset, TopInset, RightInset, 0f, isRightAnchored: false);
+			return;
+		}
+
+		bool handledLeft = false;
+		bool handledRight = false;
+
+		if (leftParent != null && leftParent != topBar)
+		{
+			ApplyStretchOrShift(leftParent, LeftInset, TopInset, RightInset, 0f, isRightAnchored: false);
+			handledLeft = true;
+		}
+		if (rightParent != null && rightParent != topBar)
+		{
+			ApplyStretchOrShift(rightParent, LeftInset, TopInset, RightInset, 0f, isRightAnchored: true);
+			handledRight = true;
+		}
+
+		if (!handledLeft)
+		{
+			ShiftIfDirectOrFallback(topBar, "%TopBarPortrait", LeftInset, TopInset);
+			ShiftIfDirectOrFallback(topBar, "%TopBarPortraitTip", LeftInset, TopInset);
+			ShiftIfDirectOrFallback(topBar, "%TopBarHp", LeftInset, TopInset);
+			ShiftIfDirectOrFallback(topBar, "%TopBarGold", LeftInset, TopInset);
+			ShiftIfDirectOrFallback(topBar, "%PotionContainer", LeftInset, TopInset);
+			ShiftIfDirectOrFallback(topBar, "%RoomIcon", LeftInset, TopInset);
+			ShiftIfDirectOrFallback(topBar, "%FloorIcon", LeftInset, TopInset);
+			ShiftIfDirectOrFallback(topBar, "%BossIcon", LeftInset, TopInset);
+			ShiftIfDirectOrFallback(topBar, "%Modifiers", LeftInset, TopInset);
+		}
+		else
+		{
+			// Shift %Modifiers if it sits directly under topBar rather than inside leftParent
+			Control? mods = topBar.GetNodeOrNull<Control>("%Modifiers");
+			if (mods != null && mods.GetParent() == topBar)
+			{
+				ApplyShift(mods, LeftInset, TopInset);
+			}
+		}
+
+		if (!handledRight)
+		{
+			ShiftIfDirectOrFallback(topBar, "%Map", -RightInset, TopInset);
+			ShiftIfDirectOrFallback(topBar, "%Deck", -RightInset, TopInset);
+			ShiftIfDirectOrFallback(topBar, "%PauseButton", -RightInset, TopInset);
+			ShiftIfDirectOrFallback(topBar, "%TimerContainer", -RightInset, TopInset);
+		}
+		else
+		{
+			Control? timer = topBar.GetNodeOrNull<Control>("%TimerContainer");
+			if (timer != null && timer.GetParent() == topBar)
+			{
+				ApplyShift(timer, -RightInset, TopInset);
+			}
+		}
+	}
+
+	private static void ApplyRelicInventory(NRelicInventory relics)
+	{
+		if (relics.AnchorRight - relics.AnchorLeft > 0.5f)
+		{
+			ApplyStretchInsets(relics, LeftInset, TopInset, RightInset, 0f);
+		}
+		else
+		{
+			ApplyShift(relics, LeftInset, TopInset);
+		}
+	}
+
+	private static void ApplyCombatUi(NCombatUi combatUi)
+	{
+		Control? energy = combatUi.GetNodeOrNull<Control>("%EnergyCounterContainer");
+		if (energy != null)
+		{
+			ApplyShift(energy, LeftInset, -BottomInset);
+		}
+
+		Control? star = combatUi.GetNodeOrNull<Control>("%StarCounter");
+		if (star != null && star.GetParent() == combatUi)
+		{
+			ApplyShift(star, LeftInset, -BottomInset);
+		}
+	}
+
+	private static void ApplyMainMenu(NMainMenu mainMenu)
+	{
+		Control? profileBtn = mainMenu.GetNodeOrNull<Control>("%ChangeProfileButton");
+		if (profileBtn != null)
+		{
+			ApplyShift(profileBtn, LeftInset, TopInset);
+			profileBtn.PivotOffset = Vector2.Zero;
+			profileBtn.Scale = ProfileButtonScale;
+		}
+
+		Control? patchNotesBtn = mainMenu.GetNodeOrNull<Control>("%PatchNotesButton");
+		if (patchNotesBtn != null)
+		{
+			ApplyShift(patchNotesBtn, -RightInset, TopInset);
+		}
+
+		Control? menuButtons = mainMenu.GetNodeOrNull<Control>("%MainMenuTextButtons");
+		if (menuButtons != null)
+		{
+			menuButtons.PivotOffset = menuButtons.Size * 0.5f;
+			menuButtons.Scale = MainMenuButtonsScale;
+			Callable.From(() =>
+			{
+				if (GodotObject.IsInstanceValid(menuButtons))
+				{
+					menuButtons.PivotOffset = menuButtons.Size * 0.5f;
+				}
+			}).CallDeferred();
+		}
+	}
+
+	private static void ShiftIfDirectOrFallback(Node root, string path, float dx, float dy)
+	{
+		Control? c = root.GetNodeOrNull<Control>(path);
+		if (c != null)
+		{
+			ApplyShift(c, dx, dy);
+		}
+	}
+
+	private static void ApplyStretchOrShift(Control ctrl, float left, float top, float right, float bottom, bool isRightAnchored)
+	{
+		if (ctrl.AnchorRight - ctrl.AnchorLeft > 0.5f)
+		{
+			ApplyStretchInsets(ctrl, left, top, right, bottom);
+		}
+		else
+		{
+			ApplyShift(ctrl, isRightAnchored ? -right : left, top - bottom);
+		}
+	}
+
+	private static ControlBase GetOrRecordBase(Control ctrl)
+	{
+		ulong id = ctrl.GetInstanceId();
+		if (!_baseOffsets.TryGetValue(id, out ControlBase b))
+		{
+			b = new ControlBase(ctrl);
+			_baseOffsets[id] = b;
+		}
+		return b;
+	}
+
+	private static void ApplyStretchInsets(Control ctrl, float left, float top, float right, float bottom)
+	{
+		ControlBase b = GetOrRecordBase(ctrl);
+		ctrl.OffsetLeft = b.Left + left;
+		ctrl.OffsetTop = b.Top + top;
+		ctrl.OffsetRight = b.Right - right;
+		ctrl.OffsetBottom = b.Bottom - bottom;
+	}
+
+	private static void ApplyShift(Control ctrl, float dx, float dy)
+	{
+		ControlBase b = GetOrRecordBase(ctrl);
+		ctrl.OffsetLeft = b.Left + dx;
+		ctrl.OffsetRight = b.Right + dx;
+		ctrl.OffsetTop = b.Top + dy;
+		ctrl.OffsetBottom = b.Bottom + dy;
 	}
 
 	private static Rect2I SafeAreaPixels()

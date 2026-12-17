@@ -377,7 +377,7 @@ public class NEndTurnButton : NButton
 		}
 	}
 
-	private Vector2 ShowPos => _showPosRatio * _viewport.GetVisibleRect().Size;
+	private Vector2 ShowPos => _showPosRatio * _viewport.GetVisibleRect().Size + PortSafeArea.BottomRightInset; // [PORT]
 
 	private Vector2 HidePos => _hidePosRatio * _viewport.GetVisibleRect().Size;
 
