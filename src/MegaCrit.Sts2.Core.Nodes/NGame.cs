@@ -565,6 +565,7 @@ public class NGame : Control
 	{
 		_window = GetTree().Root;
 		if (OS.HasFeature("ios") || OS.GetName() == "iOS") { // [PORT]
+			DisplayServer.ScreenSetOrientation(DisplayServer.ScreenOrientation.SensorLandscape); // [PORT]
 			_window.ContentScaleFactor = 1.0f;
 			_window.ContentScaleSize = new Vector2I(1680, 960);
 			Engine.MaxFps = 60;
