@@ -1035,7 +1035,7 @@ public class NGame : Control
 		await LoadMainMenu();
 		Log.Info($"[Startup] Time to main menu: {Time.GetTicksMsec():N0}ms");
 		LogResourceStats("main menu loaded (essential)");
-		if (!OS.HasFeature("ios") && OS.GetName() != "iOS") TaskHelper.RunSafely(LoadDeferredStartupAssetsAsync()); else PortShaderWarmup.Start(GetTree());
+		TaskHelper.RunSafely(LoadDeferredStartupAssetsAsync()); // [PORT]
 		_joinCallbackHandler?.CheckForCommandLineJoin();
 	}
 
@@ -1045,6 +1045,7 @@ public class NGame : Control
 	/// </summary>
 	private async Task LoadDeferredStartupAssetsAsync()
 	{
+		if (OS.HasFeature("ios") || OS.GetName() == "iOS") { await this.AwaitProcessFrame(); OneTimeInitialization.ExecuteDeferred(); LogResourceStats("main menu loaded (ios deferred)"); PortShaderWarmup.Start(GetTree()); return; } // [PORT]
 		OneTimeInitialization.ExecuteDeferred();
 		await PreloadManager.LoadCommonAndMainMenuAssets();
 		LogResourceStats("main menu loaded (complete)");
