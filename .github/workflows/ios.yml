@@ -6,7 +6,9 @@ on:
       bundle_id:
         description: 'Bundle Identifier'
         required: false
-        default: 'app.scarlet3615.kumquat5811'
+        default: 'com.example.sts2'
+
+permissions: {}
 
 jobs:
   build:
@@ -14,63 +16,137 @@ jobs:
     timeout-minutes: 60
 
     permissions:
-      contents: write
+      contents: read
 
     env:
-      BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'app.scarlet3615.kumquat5811' }}
+      BUNDLE_ID: ${{ github.event.inputs.bundle_id || 'com.example.sts2' }}
       GAME_VERSION: v0.111.1
+      # Note: repo Releases currently only hosts sts2.pck.zip under v0.113.1-ios;
+      # update PCK_TAG and checksums.sha256 once a dedicated v0.111.1 .pck asset is uploaded.
       PCK_TAG: v0.113.1-ios
       IPA_RELEASE_TAG: ios-dev
       PCK_ASSET: sts2.pck.zip
+      # Mirror sts2-frameworks.zip (SHA-256 in checksums.sha256) to this repo's Releases,
+      # then switch FW_REPO to ${{ github.repository }}.
+      FW_REPO: HDZ123321/sts2-ios
       FW_TAG: v0.107.1-ios
       FW_ASSET: sts2-frameworks.zip
+      SPINE_TAG: spine-godot-ios
+      SPINE_ASSET: spine-godot-ios.zip
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           lfs: true
 
       - name: Setup .NET 9
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '9.0.x'
 
+      - name: Cache NuGet packages
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('sts2.csproj', 'nuget.config', 'tools/**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
       - name: Fetch sts2.pck and frameworks
         run: |
+          set -euo pipefail
+          verify_sha256() {
+            local file="$1"
+            local line
+            line="$(awk -v f="$file" '$0 !~ /^[[:space:]]*#/ && $2 == f { print; exit }' checksums.sha256)"
+            if [ -z "$line" ]; then
+              echo "::error::Missing checksum entry for $file in checksums.sha256"
+              exit 1
+            fi
+            printf '%s\n' "$line" | shasum -a 256 -c -
+          }
+
           if [ ! -f sts2.pck ]; then
-            curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$PCK_ASSET" "https://github.com/${{ github.repository }}/releases/download/${PCK_TAG}/${PCK_ASSET}"
+            curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$PCK_ASSET" \
+              "https://github.com/${{ github.repository }}/releases/download/${PCK_TAG}/${PCK_ASSET}"
+            verify_sha256 "$PCK_ASSET"
             unzip -q "$PCK_ASSET" -d .
             rm -f "$PCK_ASSET"
           fi
+
           if [ ! -d sts2.xcframework ] || [ ! -d MoltenVK.xcframework ]; then
-            curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$FW_ASSET" "https://github.com/HDZ123321/sts2-ios/releases/download/${FW_TAG}/${FW_ASSET}"
+            curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$FW_ASSET" \
+              "https://github.com/${FW_REPO}/releases/download/${FW_TAG}/${FW_ASSET}"
+            verify_sha256 "$FW_ASSET"
             unzip -q "$FW_ASSET" -d .
             rm -f "$FW_ASSET"
-            find . -path "*fmod.ios.template_release.framework*/Info.plist" -exec /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.placeholder.sts2.framework.fmod-ios-template-release" {} \;
-          if curl -fsSL -o spine-godot-ios.zip "https://github.com/${{ github.repository }}/releases/download/spine-godot-ios/spine-godot-ios.zip"; then
-            mkdir -p /tmp/spine-patched && unzip -q spine-godot-ios.zip -d /tmp/spine-patched && rm -f spine-godot-ios.zip
-            find . -type d -name "libspine_godot.ios.template_release.framework" | while read -r dst; do
-              echo "Replacing $dst with patched no-gpu-readback Spine framework"
-              rm -rf "$dst" && cp -R /tmp/spine-patched/libspine_godot.ios.template_release.framework "$dst"
-            done
-            rm -rf /tmp/spine-patched
           fi
+
+          fmod_plists=()
+          while IFS= read -r -d '' plist; do
+            fmod_plists+=("$plist")
+          done < <(find . -path "*fmod.ios.template_release.framework*/Info.plist" -print0)
+          for plist in ${fmod_plists[@]+"${fmod_plists[@]}"}; do
+            /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.placeholder.sts2.framework.fmod-ios-template-release" "$plist"
+          done
+
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$SPINE_ASSET" \
+            "https://github.com/${{ github.repository }}/releases/download/${SPINE_TAG}/${SPINE_ASSET}"
+          verify_sha256 "$SPINE_ASSET"
+          rm -rf /tmp/spine-patched
+          mkdir -p /tmp/spine-patched
+          unzip -q "$SPINE_ASSET" -d /tmp/spine-patched
+          rm -f "$SPINE_ASSET"
+
+          spine_dirs=()
+          while IFS= read -r -d '' dir; do
+            spine_dirs+=("$dir")
+          done < <(find . -type d -name "libspine_godot.ios.template_release.framework" -print0)
+
+          replaced=0
+          for dst in ${spine_dirs[@]+"${spine_dirs[@]}"}; do
+            echo "Replacing $dst with patched no-gpu-readback Spine framework"
+            rm -rf "$dst"
+            cp -R /tmp/spine-patched/libspine_godot.ios.template_release.framework "$dst"
+            if ! strings "$dst/libspine_godot.ios.template_release" | grep -F "no GPU readback" >/dev/null; then
+              echo "::error::Spine binary at $dst is missing expected 'no GPU readback' patch marker"
+              exit 1
+            fi
+            replaced=$((replaced + 1))
+          done
+          rm -rf /tmp/spine-patched
+
+          if [ "$replaced" -lt 1 ]; then
+            echo "::error::No libspine_godot.ios.template_release.framework found to replace"
+            exit 1
           fi
+          echo "Verified patched Spine framework in $replaced location(s)."
 
       - name: Build tools & NativeAOT (ios-arm64)
         run: |
+          set -euo pipefail
           dotnet build tools/BfiPatch/BfiPatch.csproj -c Release --nologo
           dotnet build tools/TypeFlags/TypeFlags.csproj -c Release --nologo
-          dotnet publish sts2.csproj -c Release -r ios-arm64 -p:GodotTargetPlatform=ios -p:PublishAot=true -p:StripSymbols=false -p:TrimmerSingleWarn=false -o "$PWD/out-ios-arm64"
-          OBJ_DLL=".godot/mono/temp/obj/Release/ios-arm64/sts2.dll"
-          BFI_LINE=$(dotnet tools/TypeFlags/bin/Release/net9.0/TypeFlags.dll "$OBJ_DLL" | head -1)
-          echo "$BFI_LINE"
-          BFI_COUNT=$(echo "$BFI_LINE" | sed -n 's/.*bfi[+]cctor=\([0-9]*\).*/\1/p')
+          dotnet build tools/BfiScan/BfiScan.csproj -c Release --nologo
+          dotnet publish sts2.csproj \
+            -c ExportRelease \
+            -r ios-arm64 \
+            -p:GodotTargetPlatform=ios \
+            -p:PublishAot=true \
+            -p:StripSymbols=true \
+            -p:TrimmerSingleWarn=false \
+            -o "$PWD/out-ios-arm64"
+          OBJ_DLL=".godot/mono/temp/obj/ExportRelease/ios-arm64/sts2.dll"
+          BFI_OUT="$(dotnet tools/TypeFlags/bin/Release/net9.0/TypeFlags.dll "$OBJ_DLL" bfi_types.txt)"
+          printf '%s\n' "$BFI_OUT"
+          BFI_LINE="${BFI_OUT%%$'\n'*}"
+          BFI_COUNT="$(printf '%s\n' "$BFI_LINE" | sed -n 's/.*bfi[+]cctor=\([0-9]*\).*/\1/p')"
           if [ -z "$BFI_COUNT" ] || [ "$BFI_COUNT" -lt 2300 ]; then
             echo "::error::deferred type initializers dropped to '$BFI_COUNT' (expected >= 2300)"
             exit 1
           fi
+          dotnet tools/BfiScan/bin/Release/net9.0/bfiscan.dll "$OBJ_DLL" --fail-on-problems --resolver-dir "$PWD/libs"
 
       - name: Archive & patch app bundle
         run: |
@@ -84,6 +160,10 @@ jobs:
           python3 tools/disable_dylib_path.py "$APP/sts2" "$APP/sts2.new" fmod.ios.template_release "@rpath/fmod-disabled.framework/fmod-disabled"
           mv "$APP/sts2.new" "$APP/sts2"
           chmod +x "$APP/sts2"
+          if ! xcrun dyld_info -exports "$APP/sts2" | grep -F "sts2_ios_thermal_state"; then
+            echo "::error::Expected symbol sts2_ios_thermal_state is not exported by $APP/sts2"
+            exit 1
+          fi
           FMOD="$APP/Frameworks/fmod.ios.template_release.framework/fmod.ios.template_release"
           python3 tools/weaken_fmod_bind.py "$FMOD"
           python3 tools/weaken_fmod_bind.py --check "$FMOD"
@@ -96,27 +176,97 @@ jobs:
               json.dump({"commit": commit, "version": version, "date": date, "branch": branch, "main_assembly_hash": 0}, f, indent=2)
               f.write("\n")
           PY
-          cp res/Watcher.pck "$APP/Watcher.pck"
-          cp res/RegentArt.pck "$APP/RegentArt.pck"
-          cp res/RegentFemArt.pck "$APP/RegentFemArt.pck"
 
-      - name: Package IPA (fast store) & Publish to Release
+      - name: Package IPA & verify release notes
+        run: |
+          set -euo pipefail
+          rm -rf build/Payload
+          mkdir -p build/Payload
+          cp -R build/sts2.xcarchive/Products/Applications/sts2.app build/Payload/
+          rm -rf build/Payload/sts2.app/PlugIns/Sts2Island*
+          (
+            cd build
+            rm -f sts2-unsigned.ipa
+            zip -0 -qry sts2-unsigned.ipa Payload
+            ls -lh sts2-unsigned.ipa
+          )
+          cp INSTALL_IOS.md build/INSTALL_IOS.md
+          python3 tools/refresh_release_notes.py \
+            --ipa build/sts2-unsigned.ipa \
+            --tag "$IPA_RELEASE_TAG" \
+            --repo "${{ github.repository }}" \
+            --run "${{ github.run_id }}" \
+            --sha "${{ github.sha }}" \
+            --install build/INSTALL_IOS.md \
+            --out build/release_notes.md
+          python3 tools/refresh_release_notes.py \
+            --verify build/INSTALL_IOS.md \
+            --ipa build/sts2-unsigned.ipa \
+            --tag "$IPA_RELEASE_TAG" \
+            --repo "${{ github.repository }}" \
+            --run "${{ github.run_id }}" \
+            --sha "${{ github.sha }}"
+
+      - name: Upload IPA & release metadata artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sts2-unsigned-ipa
+          path: |
+            build/sts2-unsigned.ipa
+            build/release_notes.md
+            build/INSTALL_IOS.md
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload dSYM artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sts2-ios-dsyms
+          path: |
+            out-ios-arm64/*.dSYM
+            out-ios-arm64/*.dsym
+            build/sts2.xcarchive/dSYMs
+          retention-days: 14
+          if-no-files-found: warn
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: write
+
+    env:
+      IPA_RELEASE_TAG: ios-dev
+
+    steps:
+      - name: Download IPA & release metadata
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sts2-unsigned-ipa
+          path: build
+
+      - name: Publish IPA to rolling ios-dev prerelease
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          mkdir -p build/Payload
-          cp -R build/sts2.xcarchive/Products/Applications/sts2.app build/Payload/
-          rm -rf build/Payload/sts2.app/PlugIns/Sts2Island*
-          cd build
-          rm -f sts2-unsigned.ipa
-          zip -0 -qry sts2-unsigned.ipa Payload
-          ls -lh sts2-unsigned.ipa
-          cd ..
-          RELEASE_NOTES="Automated dev build ${GITHUB_SHA} (run #${GITHUB_RUN_NUMBER})"
-          if gh release view "$IPA_RELEASE_TAG" >/dev/null 2>&1; then
-            gh release edit "$IPA_RELEASE_TAG" --title "Slay the Spire 2 iOS Dev (${GITHUB_SHA::7})" --notes "$RELEASE_NOTES"
+          TITLE="Slay the Spire 2 iOS Dev (${GITHUB_SHA::7})"
+          if gh release view "$IPA_RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release edit "$IPA_RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --title "$TITLE" \
+              --notes-file build/release_notes.md
           else
-            gh release create "$IPA_RELEASE_TAG" --prerelease --title "Slay the Spire 2 iOS Dev (${GITHUB_SHA::7})" --notes "$RELEASE_NOTES"
+            gh release create "$IPA_RELEASE_TAG" \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --prerelease \
+              --title "$TITLE" \
+              --notes-file build/release_notes.md
           fi
-          gh release upload "$IPA_RELEASE_TAG" build/sts2-unsigned.ipa --clobber
+          gh release upload "$IPA_RELEASE_TAG" build/sts2-unsigned.ipa \
+            --repo "${{ github.repository }}" \
+            --clobber
