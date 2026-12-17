@@ -26,6 +26,7 @@ public static class PortHitchProfiler
 	private const long MaxLogBytes = 200 * 1024;
 	private const int KeepTailBytes = 140 * 1024;
 	private const string LogFileName = "hitch_log.txt";
+	private const string OptInMarkerPath = "user://enable_hitch_log.txt";
 
 	private static readonly double TickToMs = 1000.0 / Stopwatch.Frequency;
 
@@ -91,7 +92,7 @@ public static class PortHitchProfiler
 
 	public static void Attach(SceneTree tree)
 	{
-		if (_attached || tree == null || !PortPlatform.IsIos)
+		if (_attached || tree == null || !PortPlatform.IsIos || !Godot.FileAccess.FileExists(OptInMarkerPath))
 		{
 			return;
 		}
@@ -125,7 +126,7 @@ public static class PortHitchProfiler
 
 	public static void OnCombatEntered()
 	{
-		if (!_attached || !PortPlatform.IsIos)
+		if (!_attached)
 		{
 			return;
 		}
@@ -145,7 +146,7 @@ public static class PortHitchProfiler
 
 	public static void RecordCardPlay(string? cardId)
 	{
-		if (!_attached || !PortPlatform.IsIos || string.IsNullOrEmpty(cardId))
+		if (!_attached || string.IsNullOrEmpty(cardId))
 		{
 			return;
 		}
@@ -155,7 +156,7 @@ public static class PortHitchProfiler
 
 	public static void RecordAssetCacheMiss(string? path, double elapsedMs)
 	{
-		if (!_attached || !PortPlatform.IsIos || string.IsNullOrEmpty(path))
+		if (!_attached || string.IsNullOrEmpty(path))
 		{
 			return;
 		}
@@ -172,7 +173,7 @@ public static class PortHitchProfiler
 
 	public static void RecordAudioCall(string method, string? path, double elapsedMs)
 	{
-		if (!_attached || !PortPlatform.IsIos || elapsedMs < SlowAudioThresholdMs)
+		if (!_attached || elapsedMs < SlowAudioThresholdMs)
 		{
 			return;
 		}
