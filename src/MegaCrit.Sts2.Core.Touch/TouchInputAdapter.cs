@@ -216,7 +216,7 @@ public partial class TouchInputAdapter : Node
 		_twoFingerTapCandidate = false;
 	}
 
-	private static void EmitRightClick(Vector2 position, bool pressed)
+	private void EmitRightClick(Vector2 position, bool pressed)
 	{
 		InputEventMouseButton mouseButton = new InputEventMouseButton
 		{
@@ -226,7 +226,7 @@ public partial class TouchInputAdapter : Node
 			GlobalPosition = position,
 			ButtonMask = pressed ? MouseButtonMask.Right : 0
 		};
-		Input.ParseInputEvent(mouseButton);
+		GetViewport()?.PushInput(mouseButton, true); // [PORT]
 	}
 
 	private static void EmitAction(string action)
