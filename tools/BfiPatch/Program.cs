@@ -55,11 +55,15 @@ foreach (string extra in new[]
     }
 }
 
+string pdbPath = Path.ChangeExtension(asmPath, ".pdb");
+bool hasPdb = File.Exists(pdbPath);
+
 using var asm = AssemblyDefinition.ReadAssembly(asmPath, new ReaderParameters
 {
     AssemblyResolver = resolver,
     ReadWrite = false,
     ReadingMode = ReadingMode.Deferred,
+    ReadSymbols = hasPdb,
 });
 
 int patched = 0;
@@ -80,8 +84,11 @@ foreach (var miss in wanted.Where(w => !seen.Contains(w)).OrderBy(w => w, String
     Console.Error.WriteLine($"MISSING TYPE: {miss}");
 }
 
-asm.Write(outputPath);
-Console.WriteLine($"types requested={wanted.Count} matched={seen.Count} patched={patched}");
+asm.Write(outputPath, new WriterParameters
+{
+    WriteSymbols = hasPdb,
+});
+Console.WriteLine($"types requested={wanted.Count} matched={seen.Count} patched={patched} symbols={hasPdb}");
 return seen.Count == wanted.Count ? 0 : 2;
 
 static IEnumerable<TypeDefinition> Walk(IEnumerable<TypeDefinition> types)

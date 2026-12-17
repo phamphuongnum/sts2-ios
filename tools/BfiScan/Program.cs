@@ -8,11 +8,46 @@ using Mono.Cecil.Cil;
 // Scan for the BlitzRunModel class of bug: a type whose static constructor reads
 // ModelDb.<Accessor><T>() for a T that ModelDb.Init has not built yet, i.e. T sits
 // LATER in AllAbstractModelSubtypes than the type whose cctor is running.
-if (args.Length < 1) { Console.Error.WriteLine("usage: bfiscan <built.dll>"); return 1; }
+bool failOnProblems = false;
+string dll = null;
+string extraResolverDir = null;
+for (int i = 0; i < args.Length; i++)
+{
+    if (args[i] == "--fail-on-problems")
+    {
+        failOnProblems = true;
+    }
+    else if (args[i] == "--resolver-dir" && i + 1 < args.Length)
+    {
+        extraResolverDir = args[++i];
+    }
+    else if (!args[i].StartsWith("-") && dll == null)
+    {
+        dll = args[i];
+    }
+    else
+    {
+        Console.Error.WriteLine($"unknown argument: {args[i]}");
+        Console.Error.WriteLine("usage: bfiscan <built.dll> [--fail-on-problems] [--resolver-dir <dir>]");
+        return 1;
+    }
+}
+if (string.IsNullOrEmpty(dll))
+{
+    Console.Error.WriteLine("usage: bfiscan <built.dll> [--fail-on-problems] [--resolver-dir <dir>]");
+    return 1;
+}
 
-string dll = args[0];
 var resolver = new DefaultAssemblyResolver();
 resolver.AddSearchDirectory(Path.GetDirectoryName(Path.GetFullPath(dll))!);
+if (!string.IsNullOrEmpty(extraResolverDir) && Directory.Exists(extraResolverDir))
+{
+    resolver.AddSearchDirectory(Path.GetFullPath(extraResolverDir));
+}
+else if (Directory.Exists("libs"))
+{
+    resolver.AddSearchDirectory(Path.GetFullPath("libs"));
+}
 using var asm = AssemblyDefinition.ReadAssembly(dll, new ReaderParameters { AssemblyResolver = resolver, ReadingMode = ReadingMode.Deferred });
 var mod = asm.MainModule;
 
@@ -109,4 +144,9 @@ foreach (var type in order)
 Console.WriteLine($"scanned PRECISE cctors (no beforefieldinit): {scanned}");
 Console.WriteLine($"problems: {problems.Count}");
 foreach (var p in problems.OrderBy(x => x, StringComparer.Ordinal)) Console.WriteLine("  " + p);
+if (failOnProblems && problems.Count > 0)
+{
+    Console.Error.WriteLine($"FAILED: {problems.Count} BeforeFieldInit static-constructor ordering problem(s) detected.");
+    return 1;
+}
 return 0;
