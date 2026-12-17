@@ -26,6 +26,7 @@ public static class PortShaderWarmup
 {
 	private const int WarmupVersion = 11;
 	private const string ProgressFileName = "warmed_scenes_v1.txt";
+	private const string StatsFileName = "port_warmup_stats_v1.txt";
 	private const string CanvasMatrixKey = "__port_canvas_blend_matrix_v1__";
 
 	private const int InitialDelayFrames = 90;
@@ -63,6 +64,31 @@ public static class PortShaderWarmup
 		"Camera3D",
 	};
 
+	private static readonly HashSet<string> HandledVisualNodeTypes = new(StringComparer.Ordinal)
+	{
+		"GPUParticles2D",
+		"CPUParticles2D",
+		"Sprite2D",
+		"TextureRect",
+		"NinePatchRect",
+		"ColorRect",
+		"Polygon2D",
+		"Line2D",
+		"MeshInstance2D",
+		"Panel",
+		"CanvasGroup",
+		"BackBufferCopy",
+		"SubViewport",
+	};
+
+	private static readonly HashSet<string> StructuralIgnoredNodeTypes = new(StringComparer.Ordinal)
+	{
+		"Node",
+		"Node2D",
+		"Control",
+		"Marker2D",
+	};
+
 	private static readonly HashSet<string> _warmedPaths = new(StringComparer.Ordinal);
 	private static bool _warmedLoaded;
 	private static bool _warmedDirty;
@@ -82,6 +108,15 @@ public static class PortShaderWarmup
 	private static int _totalTransitionWarmed;
 	private static long _lastElapsedMs;
 	private static bool _lastComplete;
+
+	private static bool _statsLoaded;
+	private static bool _statsPopulated;
+	private static int _scenesRenderedCount;
+	private static int _scenesSkippedNullCount;
+	private static int _ppmDedupedCount;
+	private static int _scenesTruncatedCount;
+	private static readonly Dictionary<string, int> _unknownNodeTypes = new(StringComparer.Ordinal);
+	private static readonly Dictionary<string, int> _unknownWithMatNodeTypes = new(StringComparer.Ordinal);
 
 	private static ImageTexture? _fallbackTex;
 	private static QuadMesh? _fallbackQuadMesh;
@@ -103,6 +138,8 @@ public static class PortShaderWarmup
 		public readonly HashSet<string> VisitedScenes = new(StringComparer.Ordinal);
 		public int VisualNodeCount;
 		public bool HasInterestingVisual;
+		public int PpmDeduped;
+		public bool HitNodeCap;
 
 		public CloneBuildContext(Node2D root, ImageTexture fallbackTex, QuadMesh fallbackMesh)
 		{
@@ -250,9 +287,10 @@ public static class PortShaderWarmup
 
 			_totalTransitionWarmed += warmedThisCall;
 			FlushWarmedPaths();
+			SaveStats();
 			WriteDiag(
 				warmedTotal: CountKnownWarmed(_lastTotalDiscovered),
-				totalDiscovered: Math.Max(_lastTotalDiscovered, _warmedPaths.Count),
+				totalDiscovered: _lastTotalDiscovered,
 				sessionWarmed: _lastSessionWarmed,
 				elapsedMs: _lastElapsedMs,
 				complete: _lastComplete
@@ -285,6 +323,7 @@ public static class PortShaderWarmup
 
 		try
 		{
+			EnsureStatsLoaded();
 			await YieldFrames(tree, InitialDelayFrames);
 			await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
@@ -315,6 +354,10 @@ public static class PortShaderWarmup
 				complete = true;
 				_lastComplete = true;
 				_lastSessionWarmed = 0;
+				if (!_statsPopulated)
+				{
+					await RunOneTimeCloneAuditAsync(tree, allTargets);
+				}
 				_lastElapsedMs = sw.ElapsedMilliseconds;
 				WriteDiag(totalDiscovered, totalDiscovered, sessionWarmed: 0, sw.ElapsedMilliseconds, complete: true);
 				Log.Info($"[PortShaderWarmup] All {totalDiscovered} targets already warmed (v{WarmupVersion}, complete=True).");
@@ -388,6 +431,8 @@ public static class PortShaderWarmup
 							if (!ShouldStopBackground())
 							{
 								MarkWarmed(CanvasMatrixKey);
+								_scenesRenderedCount++;
+								_statsPopulated = true;
 								sessionWarmed++;
 								processedSinceFlush++;
 							}
@@ -403,9 +448,13 @@ public static class PortShaderWarmup
 							{
 								batchContainer.AddChild(itemNode);
 								batchRenderedPaths.Add(target);
+								_scenesRenderedCount++;
+								_statsPopulated = true;
 							}
 							else
 							{
+								_scenesSkippedNullCount++;
+								_statsPopulated = true;
 								MarkWarmed(target);
 								processedSinceFlush++;
 							}
@@ -413,6 +462,8 @@ public static class PortShaderWarmup
 						catch (Exception ex)
 						{
 							Log.Warn($"[PortShaderWarmup] Background warmup skipped {target}: {ex.Message}");
+							_scenesSkippedNullCount++;
+							_statsPopulated = true;
 							MarkWarmed(target);
 							processedSinceFlush++;
 						}
@@ -458,6 +509,7 @@ public static class PortShaderWarmup
 				if (processedSinceFlush >= ProgressFlushEveryItems || nowMs - lastFlushMs >= ProgressFlushIntervalMs)
 				{
 					FlushWarmedPaths();
+					SaveStats();
 					lastFlushMs = nowMs;
 					processedSinceFlush = 0;
 					_lastSessionWarmed = sessionWarmed;
@@ -470,6 +522,7 @@ public static class PortShaderWarmup
 			SafeQueueFree(host);
 			host = null;
 			FlushWarmedPaths();
+			SaveStats();
 
 			int finalWarmed = CountTargetsWarmed(allTargets);
 			complete = finalWarmed >= totalDiscovered;
@@ -839,6 +892,15 @@ public static class PortShaderWarmup
 			Log.Warn($"[PortShaderWarmup] SceneState parse error ({sourcePath}): {ex.Message}");
 		}
 
+		if (ctx.PpmDeduped > 0)
+		{
+			_ppmDedupedCount += ctx.PpmDeduped;
+		}
+		if (ctx.HitNodeCap)
+		{
+			_scenesTruncatedCount++;
+		}
+
 		if (!ctx.HasInterestingVisual || ctx.VisualNodeCount == 0)
 		{
 			root.Free();
@@ -854,8 +916,13 @@ public static class PortShaderWarmup
 		SubViewportSpec? inheritedSubViewport,
 		Material? inheritedParentMaterial)
 	{
-		if (depth > MaxSceneRecursionDepth || ctx.VisualNodeCount >= MaxVisualNodesPerScene)
+		if (depth > MaxSceneRecursionDepth)
 		{
+			return;
+		}
+		if (ctx.VisualNodeCount >= MaxVisualNodesPerScene)
+		{
+			ctx.HitNodeCap = true;
 			return;
 		}
 
@@ -875,8 +942,13 @@ public static class PortShaderWarmup
 		var subViewportsByPath = new Dictionary<string, SubViewportSpec>(StringComparer.Ordinal);
 		var materialsByPath = new Dictionary<string, Material>(StringComparer.Ordinal);
 
-		for (int n = 0; n < nodeCount && ctx.VisualNodeCount < MaxVisualNodesPerScene; n++)
+		for (int n = 0; n < nodeCount; n++)
 		{
+			if (ctx.VisualNodeCount >= MaxVisualNodesPerScene)
+			{
+				ctx.HitNodeCap = true;
+				break;
+			}
 			string nodePath = NormalizeSceneNodePath(state.GetNodePath(n).ToString());
 			string nodeType = state.GetNodeType(n).ToString();
 
@@ -951,6 +1023,13 @@ public static class PortShaderWarmup
 				continue;
 			}
 
+			if (!string.IsNullOrEmpty(nodeType)
+				&& !HandledVisualNodeTypes.Contains(nodeType)
+				&& !StructuralIgnoredNodeTypes.Contains(nodeType))
+			{
+				IncrementDict(_unknownNodeTypes, nodeType);
+			}
+
 			bool useParentMat = GetBoolProp(props, "use_parent_material", false);
 			Material? effectiveMat = nodeMat ?? (useParentMat ? (FindAncestorMaterial(nodePath, materialsByPath) ?? inheritedParentMaterial) : null);
 			Material? processMat = GetMaterialProp(props, "process_material");
@@ -1005,6 +1084,10 @@ public static class PortShaderWarmup
 		);
 		if (!ctx.SceneNodeDedupe.Add(dedupeKey))
 		{
+			if (nodeType == "GPUParticles2D" && processMat is ParticleProcessMaterial)
+			{
+				ctx.PpmDeduped++;
+			}
 			return null;
 		}
 
@@ -1160,6 +1243,10 @@ public static class PortShaderWarmup
 					if (effectiveMat == null)
 					{
 						return null;
+					}
+					if (!string.IsNullOrEmpty(nodeType))
+					{
+						IncrementDict(_unknownWithMatNodeTypes, nodeType);
 					}
 					var fallback = new Sprite2D { Texture = ctx.FallbackTex };
 					ApplyCommonCanvasProps(fallback, props, effectiveMat);
@@ -1672,23 +1759,209 @@ public static class PortShaderWarmup
 			}
 			catch { }
 
+			string topUnknown = FormatTopNodeTypes(_unknownNodeTypes, 12);
+			string topUnknownWithMat = FormatTopNodeTypes(_unknownWithMatNodeTypes, 8);
+
 			string diagPath = Path.Combine(OS.GetUserDataDir(), "port_diag.txt");
 			string content = string.Format(
 				CultureInfo.InvariantCulture,
-				"utc={0:O}\nwarmup_version={1}\nwarmed_total={2}/{3}\nsession_warmed={4}\ntransition_warmed={5}\nelapsed_ms={6}\ncomplete={7}\nsafe_area={8}\n",
+				"utc={0:O}\nwarmup_version={1}\nwarmed_total={2}/{3}\nwarmed_all_unique={4}\nsession_warmed={5}\ntransition_warmed={6}\nelapsed_ms={7}\ncomplete={8}\nscenes_rendered={9}\nscenes_skipped_null={10}\nppm_deduped={11}\nscenes_truncated_cap={12}\ntop_unknown_node_types={13}\ntop_unknown_with_mat={14}\nsafe_area={15}\n",
 				DateTime.UtcNow,
 				WarmupVersion,
 				warmedTotal,
 				totalDiscovered,
+				_warmedPaths.Count,
 				sessionWarmed,
 				_totalTransitionWarmed,
 				elapsedMs,
 				complete,
+				_scenesRenderedCount,
+				_scenesSkippedNullCount,
+				_ppmDedupedCount,
+				_scenesTruncatedCount,
+				topUnknown,
+				topUnknownWithMat,
 				safeSummary
 			);
 			File.WriteAllText(diagPath, content);
 		}
 		catch { }
+	}
+
+	private static async Task RunOneTimeCloneAuditAsync(SceneTree tree, List<string> allTargets)
+	{
+		try
+		{
+			EnsureFallbackResources();
+			_scenesRenderedCount = 1; // CanvasMatrixKey
+			_scenesSkippedNullCount = 0;
+			_ppmDedupedCount = 0;
+			_scenesTruncatedCount = 0;
+			_unknownNodeTypes.Clear();
+			_unknownWithMatNodeTypes.Clear();
+
+			for (int i = 0; i < allTargets.Count; i++)
+			{
+				if (ShouldStopBackground())
+				{
+					return;
+				}
+				string target = allTargets[i];
+				try
+				{
+					Resource? res = LoadForBackground(target);
+					Node2D? itemNode = res != null ? BuildWarmupContainerForResource(res, target) : null;
+					if (itemNode != null)
+					{
+						_scenesRenderedCount++;
+						itemNode.Free();
+					}
+					else
+					{
+						_scenesSkippedNullCount++;
+					}
+				}
+				catch
+				{
+					_scenesSkippedNullCount++;
+				}
+
+				if ((i & 3) == 3)
+				{
+					await YieldFrames(tree, 1);
+				}
+			}
+
+			_statsPopulated = true;
+			SaveStats();
+			Log.Info($"[PortShaderWarmup] One-time clone audit complete: rendered={_scenesRenderedCount}, skipped_null={_scenesSkippedNullCount}, ppm_deduped={_ppmDedupedCount}, truncated={_scenesTruncatedCount}");
+		}
+		catch (Exception ex)
+		{
+			Log.Warn($"[PortShaderWarmup] One-time clone audit error: {ex.Message}");
+		}
+	}
+
+	private static void EnsureStatsLoaded()
+	{
+		if (_statsLoaded)
+		{
+			return;
+		}
+		_statsLoaded = true;
+		try
+		{
+			string path = Path.Combine(OS.GetUserDataDir(), StatsFileName);
+			if (!File.Exists(path))
+			{
+				return;
+			}
+			foreach (string raw in File.ReadAllLines(path))
+			{
+				string line = raw.Trim();
+				if (string.IsNullOrEmpty(line))
+				{
+					continue;
+				}
+				int eq = line.IndexOf('=');
+				if (eq <= 0)
+				{
+					continue;
+				}
+				string key = line[..eq];
+				string val = line[(eq + 1)..];
+				switch (key)
+				{
+					case "scenes_rendered":
+						if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int r)) _scenesRenderedCount = r;
+						break;
+					case "scenes_skipped_null":
+						if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int s)) _scenesSkippedNullCount = s;
+						break;
+					case "ppm_deduped":
+						if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int p)) _ppmDedupedCount = p;
+						break;
+					case "scenes_truncated_cap":
+						if (int.TryParse(val, NumberStyles.Integer, CultureInfo.InvariantCulture, out int t)) _scenesTruncatedCount = t;
+						break;
+					case "unknown":
+						ParseCountMap(val, _unknownNodeTypes);
+						break;
+					case "unknown_with_mat":
+						ParseCountMap(val, _unknownWithMatNodeTypes);
+						break;
+				}
+			}
+			_statsPopulated = (_scenesRenderedCount + _scenesSkippedNullCount) > 0;
+		}
+		catch { }
+	}
+
+	private static void SaveStats()
+	{
+		if (!_statsPopulated)
+		{
+			return;
+		}
+		try
+		{
+			string path = Path.Combine(OS.GetUserDataDir(), StatsFileName);
+			string tmp = path + ".tmp";
+			string content = string.Format(
+				CultureInfo.InvariantCulture,
+				"scenes_rendered={0}\nscenes_skipped_null={1}\nppm_deduped={2}\nscenes_truncated_cap={3}\nunknown={4}\nunknown_with_mat={5}\n",
+				_scenesRenderedCount,
+				_scenesSkippedNullCount,
+				_ppmDedupedCount,
+				_scenesTruncatedCount,
+				FormatTopNodeTypes(_unknownNodeTypes, 40),
+				FormatTopNodeTypes(_unknownWithMatNodeTypes, 24)
+			);
+			File.WriteAllText(tmp, content);
+			File.Move(tmp, path, overwrite: true);
+		}
+		catch { }
+	}
+
+	private static void IncrementDict(Dictionary<string, int> map, string key)
+	{
+		map.TryGetValue(key, out int count);
+		map[key] = count + 1;
+	}
+
+	private static string FormatTopNodeTypes(Dictionary<string, int> map, int maxItems)
+	{
+		if (map.Count == 0)
+		{
+			return "(none)";
+		}
+		var top = map
+			.OrderByDescending(static kv => kv.Value)
+			.ThenBy(static kv => kv.Key, StringComparer.Ordinal)
+			.Take(maxItems)
+			.Select(static kv => string.Format(CultureInfo.InvariantCulture, "{0}:{1}", kv.Key, kv.Value));
+		return string.Join(", ", top);
+	}
+
+	private static void ParseCountMap(string raw, Dictionary<string, int> target)
+	{
+		if (string.IsNullOrEmpty(raw) || raw == "(none)")
+		{
+			return;
+		}
+		foreach (string part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+		{
+			int colon = part.LastIndexOf(':');
+			if (colon <= 0)
+			{
+				continue;
+			}
+			string k = part[..colon].Trim();
+			if (!string.IsNullOrEmpty(k) && int.TryParse(part[(colon + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out int c))
+			{
+				target[k] = c;
+			}
+		}
 	}
 
 	private static async Task YieldFrames(SceneTree tree, int count)
