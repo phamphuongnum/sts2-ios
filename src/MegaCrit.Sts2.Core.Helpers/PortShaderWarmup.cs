@@ -133,9 +133,6 @@ public static class PortShaderWarmup
                                 var nine = new NinePatchRect { Texture = tex, Size = new Vector2(4f, 4f), Material = mat };
                                 host.AddChild(nine);
                                 batch.Add(nine);
-                                var nine = new NinePatchRect { Texture = tex, Size = new Vector2(4f, 4f), Material = mat };
-                                host.AddChild(nine);
-                                batch.Add(nine);
                             }
                         }
                     }

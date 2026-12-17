@@ -564,7 +564,13 @@ public class NGame : Control
 	    public override void _Ready()
 	{
 		_window = GetTree().Root;
-        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { _window.ContentScaleFactor = 1.0f; _window.ContentScaleSize = new Vector2I(1680, 960); Engine.MaxFps = 60; GetTree().ProcessFrame += () => var now = Time.GetTicksMsec(); PortGcPacer.Update(now); PortFrameGovernor.Update(now); PortParticleTuner.Attach(GetTree()); }
+		if (OS.HasFeature("ios") || OS.GetName() == "iOS") { // [PORT]
+			_window.ContentScaleFactor = 1.0f;
+			_window.ContentScaleSize = new Vector2I(1680, 960);
+			Engine.MaxFps = 60;
+			PortParticleTuner.Attach(GetTree());
+			GetTree().ProcessFrame += () => { double now = Time.GetTicksMsec(); PortFrameGovernor.Update(now); /* PortGcPacer.Update(now); keep DISABLED until tested on device: forced blocking GCs + NoGCRegion risk jetsam/hitches */ };
+		}
 		_window.Connect(Viewport.SignalName.SizeChanged, Callable.From(OnWindowChange));
 		this.RemoveChildSafely(WorldEnvironment);
 	}
@@ -980,7 +986,6 @@ public class NGame : Control
 		if (!PlatformUtil.GetSupportedWindowMode().ShouldForceFullscreen() && !SaveManager.Instance.SettingsSave.Fullscreen)
 		{
 			SettingsSave settingsSave = SaveManager.Instance.SettingsSave;
-        if (OS.HasFeature("ios") || OS.GetName() == "iOS") { settingsSave.AspectRatioSetting = AspectRatioSetting.Auto; settingsSave.Msaa = 0; _window.ContentScaleAspect = Window.ContentScaleAspectEnum.Expand; _window.ContentScaleFactor = 1.0f; _window.ContentScaleSize = new Vector2I(1680, 960); _window.Msaa2D = Viewport.Msaa.Disabled; _window.Msaa3D = Viewport.Msaa.Disabled; }
 			settingsSave.WindowSize = DisplayServer.WindowGetSize();
 			settingsSave.TargetDisplay = DisplayServer.WindowGetCurrentScreen();
 			settingsSave.WindowPosition = DisplayServer.WindowGetPosition() - DisplayServer.ScreenGetPosition(SaveManager.Instance.SettingsSave.TargetDisplay);
