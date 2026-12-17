@@ -29,22 +29,26 @@ public static class PortShaderWarmup
 	private const string CanvasMatrixKey = "__port_canvas_blend_matrix_v1__";
 
 	private const int InitialDelayFrames = 90;
-	private const long BackgroundSessionBudgetMs = 30_000;
-	private const long ProgressFlushIntervalMs = 15_000;
-	private const long SlowFrameMs = 33;
+	private const int BatchScenes = 2;
+	private const int CanvasMatrixChunkNodes = 4;
+	private const long ProgressFlushIntervalMs = 5_000;
+	private const int ProgressFlushEveryItems = 25;
+	private const long VerySlowFrameMs = 120;
+	private const long CompletionBannerMs = 1_500;
 	private const int MaxSceneRecursionDepth = 4;
 	private const int MaxVisualNodesPerScene = 24;
+
+	// Priority order: combat/card VFX first, then card scenes, then raw shaders & materials.
+	private static readonly string[] SceneScanDirs =
+	{
+		"res://scenes/vfx",
+		"res://scenes/cards",
+	};
 
 	private static readonly string[] MaterialScanDirs =
 	{
 		"res://shaders",
 		"res://materials",
-	};
-
-	private static readonly string[] SceneScanDirs =
-	{
-		"res://scenes/vfx",
-		"res://scenes/cards",
 	};
 
 	private static readonly HashSet<string> SkippedNodeTypes = new(StringComparer.Ordinal)
@@ -65,6 +69,13 @@ public static class PortShaderWarmup
 	private static bool _started;
 	private static bool _stepBusy;
 	private static int _transitionDepth;
+	private static bool _backgroundStoppedForSession;
+
+	private static CanvasLayer? _uiLayer;
+	private static PanelContainer? _uiPanel;
+	private static Label? _uiLabel;
+	private static ProgressBar? _uiBar;
+	private static Button? _uiPauseButton;
 
 	private static int _lastTotalDiscovered;
 	private static int _lastSessionWarmed;
@@ -136,7 +147,7 @@ public static class PortShaderWarmup
 	/// <summary>
 	/// Pre-warms un-warmed VFX scenes/materials/shaders from a freshly preloaded asset set
 	/// (e.g., PreloadManager.LoadRunAssets or LoadRoomCombatAssets) during dark transitions.
-	/// Cooperatively pauses background warmup while active and caps total time to budgetMs.
+	/// Stops any Main Menu background warmup for this session and caps total time to budgetMs.
 	/// </summary>
 	public static async Task WarmupAssetPathsAsync(IEnumerable<string>? paths, long budgetMs)
 	{
@@ -144,6 +155,11 @@ public static class PortShaderWarmup
 		{
 			return;
 		}
+
+		// User entered a run or combat room: immediately stop Main Menu background warmup & hide banner.
+		_backgroundStoppedForSession = true;
+		DestroyProgressOverlay();
+
 		SceneTree? tree = Engine.GetMainLoop() as SceneTree;
 		if (tree == null || tree.Root == null || !GodotObject.IsInstanceValid(tree.Root))
 		{
@@ -180,7 +196,7 @@ public static class PortShaderWarmup
 
 		try
 		{
-			// Wait briefly if background warmup is mid-frame on a single scene.
+			// Wait briefly if background warmup is mid-frame on a single batch.
 			while (_stepBusy && sw.ElapsedMilliseconds < budgetMs)
 			{
 				await YieldFrames(tree, 1);
@@ -212,7 +228,12 @@ public static class PortShaderWarmup
 					Resource? res = TryGetCachedOrLoad(path, cachedKeys, reuseCache: true);
 					if (res != null)
 					{
-						rendered = await WarmupResourceAsync(tree, host, res, path, restFrames: 2, slowExtraFrames: 0, sw);
+						Node2D? node = BuildWarmupContainerForResource(res, path);
+						if (node != null)
+						{
+							await RenderAndReleaseAsync(tree, host, node, restFrames: 2, slowThresholdMs: long.MaxValue, slowExtraFrames: 0, sw);
+							rendered = true;
+						}
 					}
 					MarkWarmed(path);
 					if (rendered)
@@ -267,21 +288,26 @@ public static class PortShaderWarmup
 			await YieldFrames(tree, InitialDelayFrames);
 			await tree.ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
 
+			if (ShouldStopBackground())
+			{
+				return;
+			}
+
 			var allTargets = DiscoverAllWarmupTargets();
-			totalDiscovered = allTargets.Count + 1; // +1 for CanvasItemMaterial blend/light matrix
+			totalDiscovered = allTargets.Count + 1; // +1 for CanvasItemMaterial blend/light matrix (at end)
 			_lastTotalDiscovered = totalDiscovered;
 
 			var pending = new List<string>(allTargets.Count + 1);
-			if (!_warmedPaths.Contains(CanvasMatrixKey))
-			{
-				pending.Add(CanvasMatrixKey);
-			}
 			foreach (string p in allTargets)
 			{
 				if (!_warmedPaths.Contains(p))
 				{
 					pending.Add(p);
 				}
+			}
+			if (!_warmedPaths.Contains(CanvasMatrixKey))
+			{
+				pending.Add(CanvasMatrixKey);
 			}
 
 			if (pending.Count == 0)
@@ -291,39 +317,38 @@ public static class PortShaderWarmup
 				_lastSessionWarmed = 0;
 				_lastElapsedMs = sw.ElapsedMilliseconds;
 				WriteDiag(totalDiscovered, totalDiscovered, sessionWarmed: 0, sw.ElapsedMilliseconds, complete: true);
-				Log.Info($"[PortShaderWarmup] All {totalDiscovered} targets already warmed (v{WarmupVersion}, resumable progress complete).");
+				Log.Info($"[PortShaderWarmup] All {totalDiscovered} targets already warmed (v{WarmupVersion}, complete=True).");
 				return;
 			}
 
-			Log.Info($"[PortShaderWarmup] Resuming background warmup (v{WarmupVersion}): {pending.Count} remaining out of {totalDiscovered} total targets.");
+			int initialWarmed = CountTargetsWarmed(allTargets);
+			Log.Info($"[PortShaderWarmup] Starting one-time Main Menu warmup (v{WarmupVersion}): {pending.Count} remaining out of {totalDiscovered} (VFX-first).");
 			EnsureFallbackResources();
+			CreateProgressOverlay(tree, initialWarmed, totalDiscovered);
 
-			long sessionStartMs = sw.ElapsedMilliseconds;
-			long lastFlushMs = sessionStartMs;
-			int processedInSession = 0;
+			long lastFlushMs = sw.ElapsedMilliseconds;
+			int processedSinceFlush = 0;
+			int idx = 0;
 
-			for (int i = 0; i < pending.Count; i++)
+			while (idx < pending.Count)
 			{
-				// Pause cleanly whenever a room/run transition pre-warm needs exclusive access.
-				while (_transitionDepth > 0 || _stepBusy)
+				if (ShouldStopBackground())
 				{
-					await YieldFrames(tree, 5);
-				}
-
-				if (sw.ElapsedMilliseconds - sessionStartMs >= BackgroundSessionBudgetMs)
-				{
-					Log.Info($"[PortShaderWarmup] Background session budget ({BackgroundSessionBudgetMs}ms) reached; saving progress to resume on next launch.");
+					Log.Info($"[PortShaderWarmup] Background warmup stopped cleanly (paused or gameplay started) at {CountTargetsWarmed(allTargets)}/{totalDiscovered}.");
 					break;
 				}
 
-				string target = pending[i];
-				if (_warmedPaths.Contains(target))
+				if (_stepBusy)
 				{
-					processedInSession++;
+					await YieldFrames(tree, 1);
 					continue;
 				}
 
 				_stepBusy = true;
+				var batchContainer = new Node2D { Name = "WarmupBatch" };
+				var batchRenderedPaths = new List<string>(BatchScenes);
+				bool ranCanvasMatrix = false;
+
 				try
 				{
 					if (host == null || !GodotObject.IsInstanceValid(host))
@@ -331,47 +356,110 @@ public static class PortShaderWarmup
 						host = CreateHiddenHost(tree);
 					}
 
-					if (target == CanvasMatrixKey)
+					// Fill up to BatchScenes visual items per render step; non-visual scenes are marked
+					// immediately without burning a render frame.
+					int scannedThisTurn = 0;
+					while (idx < pending.Count && batchRenderedPaths.Count < BatchScenes && scannedThisTurn < 8)
 					{
-						await WarmupCanvasBlendMatrixAsync(tree, host, sw);
-						MarkWarmed(CanvasMatrixKey);
-						sessionWarmed++;
-					}
-					else
-					{
-						Resource? res = LoadForBackground(target);
-						if (res != null)
+						if (ShouldStopBackground())
 						{
-							bool rendered = await WarmupResourceAsync(tree, host, res, target, restFrames: 3, slowExtraFrames: 4, sw);
-							if (rendered)
+							break;
+						}
+
+						string target = pending[idx++];
+						scannedThisTurn++;
+
+						if (_warmedPaths.Contains(target))
+						{
+							continue;
+						}
+
+						if (target == CanvasMatrixKey)
+						{
+							// Flush any accumulated batch first, then run chunked CanvasMatrixKey at the end.
+							if (batchRenderedPaths.Count > 0)
 							{
+								idx--;
+								break;
+							}
+							batchContainer.Free();
+							batchContainer = null;
+							await WarmupCanvasBlendMatrixAsync(tree, host, sw);
+							if (!ShouldStopBackground())
+							{
+								MarkWarmed(CanvasMatrixKey);
 								sessionWarmed++;
+								processedSinceFlush++;
+							}
+							ranCanvasMatrix = true;
+							break;
+						}
+
+						try
+						{
+							Resource? res = LoadForBackground(target);
+							Node2D? itemNode = res != null ? BuildWarmupContainerForResource(res, target) : null;
+							if (itemNode != null)
+							{
+								batchContainer.AddChild(itemNode);
+								batchRenderedPaths.Add(target);
+							}
+							else
+							{
+								MarkWarmed(target);
+								processedSinceFlush++;
 							}
 						}
-						MarkWarmed(target);
+						catch (Exception ex)
+						{
+							Log.Warn($"[PortShaderWarmup] Background warmup skipped {target}: {ex.Message}");
+							MarkWarmed(target);
+							processedSinceFlush++;
+						}
 					}
-					processedInSession++;
+
+					if (!ranCanvasMatrix && batchContainer != null)
+					{
+						if (batchRenderedPaths.Count > 0)
+						{
+							// Fast 1-frame rest (+1 extra frame only if frame > 120ms) to finish ~595 items in ~30-45s.
+							await RenderAndReleaseAsync(tree, host, batchContainer, restFrames: 1, slowThresholdMs: VerySlowFrameMs, slowExtraFrames: 1, sw);
+							batchContainer = null;
+							foreach (string warmedPath in batchRenderedPaths)
+							{
+								MarkWarmed(warmedPath);
+								sessionWarmed++;
+								processedSinceFlush++;
+							}
+						}
+						else
+						{
+							batchContainer.Free();
+							batchContainer = null;
+							// Yield 1 frame after scanning non-visual files so touch input stays responsive.
+							await YieldFrames(tree, 1);
+						}
+					}
 				}
 				catch (Exception ex)
 				{
-					Log.Warn($"[PortShaderWarmup] Background warmup skipped {target}: {ex.Message}");
-					MarkWarmed(target);
-					processedInSession++;
+					SafeQueueFree(batchContainer);
+					Log.Warn($"[PortShaderWarmup] Batch error: {ex.Message}");
 				}
 				finally
 				{
 					_stepBusy = false;
 				}
 
-				// Yield 1 extra frame even for skipped non-visual scenes so scanning stays 60 fps smooth.
-				await YieldFrames(tree, 1);
+				int currentWarmed = CountTargetsWarmed(allTargets);
+				UpdateProgressOverlay(currentWarmed, totalDiscovered);
 
 				long nowMs = sw.ElapsedMilliseconds;
-				if (nowMs - lastFlushMs >= ProgressFlushIntervalMs)
+				if (processedSinceFlush >= ProgressFlushEveryItems || nowMs - lastFlushMs >= ProgressFlushIntervalMs)
 				{
 					FlushWarmedPaths();
 					lastFlushMs = nowMs;
-					int currentWarmed = CountTargetsWarmed(allTargets);
+					processedSinceFlush = 0;
 					_lastSessionWarmed = sessionWarmed;
 					_lastElapsedMs = nowMs;
 					_lastComplete = currentWarmed >= totalDiscovered;
@@ -389,11 +477,23 @@ public static class PortShaderWarmup
 			_lastElapsedMs = sw.ElapsedMilliseconds;
 			_lastComplete = complete;
 			WriteDiag(finalWarmed, totalDiscovered, sessionWarmed, sw.ElapsedMilliseconds, complete);
-			Log.Info($"[PortShaderWarmup] Session finished (v{WarmupVersion}): warmed_total={finalWarmed}/{totalDiscovered}, session_warmed={sessionWarmed}, processed={processedInSession}, elapsed={sw.ElapsedMilliseconds}ms, complete={complete}");
+			Log.Info($"[PortShaderWarmup] Session finished (v{WarmupVersion}): warmed_total={finalWarmed}/{totalDiscovered}, session_warmed={sessionWarmed}, elapsed={sw.ElapsedMilliseconds}ms, complete={complete}, stopped={_backgroundStoppedForSession}");
+
+			if (complete && !_backgroundStoppedForSession)
+			{
+				ShowCompletionBanner(totalDiscovered);
+				long bannerStart = sw.ElapsedMilliseconds;
+				while (!_backgroundStoppedForSession && sw.ElapsedMilliseconds - bannerStart < CompletionBannerMs)
+				{
+					await YieldFrames(tree, 2);
+				}
+			}
+			DestroyProgressOverlay();
 		}
 		catch (Exception ex)
 		{
 			SafeQueueFree(host);
+			DestroyProgressOverlay();
 			_stepBusy = false;
 			FlushWarmedPaths();
 			_lastSessionWarmed = sessionWarmed;
@@ -404,68 +504,72 @@ public static class PortShaderWarmup
 		}
 	}
 
+	private static bool ShouldStopBackground()
+	{
+		return _backgroundStoppedForSession || _transitionDepth > 0;
+	}
+
 	private static async Task WarmupCanvasBlendMatrixAsync(SceneTree tree, Node2D host, Stopwatch sw)
 	{
 		EnsureFallbackResources();
-		var container = new Node2D { Name = "WarmupCanvasMatrix" };
+		var nodes = new List<Node>(48);
 		foreach (CanvasItemMaterial.BlendModeEnum bm in Enum.GetValues<CanvasItemMaterial.BlendModeEnum>())
 		{
 			foreach (CanvasItemMaterial.LightModeEnum lm in Enum.GetValues<CanvasItemMaterial.LightModeEnum>())
 			{
 				var mat = new CanvasItemMaterial { BlendMode = bm, LightMode = lm };
-				container.AddChild(new Sprite2D { Texture = _fallbackTex, Material = mat });
-				container.AddChild(new Line2D
+				nodes.Add(new Sprite2D { Texture = _fallbackTex, Material = mat });
+				nodes.Add(new Line2D
 				{
 					Points = new[] { Vector2.Zero, new Vector2(4f, 4f) },
 					Width = 2f,
 					Material = mat,
 				});
-				container.AddChild(new Polygon2D
+				nodes.Add(new Polygon2D
 				{
 					Polygon = new[] { Vector2.Zero, new Vector2(4f, 0f), new Vector2(0f, 4f) },
 					Material = mat,
 				});
 			}
 		}
-		await RenderAndReleaseAsync(tree, host, container, restFrames: 3, slowExtraFrames: 4, sw);
+
+		// Split into small chunks (4 nodes/step) instead of 45 nodes in a single frame.
+		for (int i = 0; i < nodes.Count; i += CanvasMatrixChunkNodes)
+		{
+			if (ShouldStopBackground())
+			{
+				for (int j = i; j < nodes.Count; j++)
+				{
+					nodes[j].Free();
+				}
+				return;
+			}
+			var chunk = new Node2D { Name = "WarmupCanvasChunk" };
+			int end = Math.Min(nodes.Count, i + CanvasMatrixChunkNodes);
+			for (int j = i; j < end; j++)
+			{
+				chunk.AddChild(nodes[j]);
+			}
+			await RenderAndReleaseAsync(tree, host, chunk, restFrames: 1, slowThresholdMs: VerySlowFrameMs, slowExtraFrames: 1, sw);
+		}
 	}
 
-	private static async Task<bool> WarmupResourceAsync(
-		SceneTree tree,
-		Node2D host,
-		Resource res,
-		string sourcePath,
-		int restFrames,
-		int slowExtraFrames,
-		Stopwatch sw)
+	private static Node2D? BuildWarmupContainerForResource(Resource res, string sourcePath)
 	{
 		EnsureFallbackResources();
-
-		Node2D? container = null;
 		if (res is PackedScene packed)
 		{
-			container = BuildPureVisualSceneClone(packed, sourcePath);
-			if (container == null)
-			{
-				return false;
-			}
+			return BuildPureVisualSceneClone(packed, sourcePath);
 		}
-		else if (res is Material mat)
+		if (res is Material mat)
 		{
-			container = BuildMaterialWarmupContainer(mat);
+			return BuildMaterialWarmupContainer(mat);
 		}
-		else if (res is Shader shader)
+		if (res is Shader shader)
 		{
-			container = BuildMaterialWarmupContainer(new ShaderMaterial { Shader = shader });
+			return BuildMaterialWarmupContainer(new ShaderMaterial { Shader = shader });
 		}
-
-		if (container == null)
-		{
-			return false;
-		}
-
-		await RenderAndReleaseAsync(tree, host, container, restFrames, slowExtraFrames, sw);
-		return true;
+		return null;
 	}
 
 	private static async Task RenderAndReleaseAsync(
@@ -473,6 +577,7 @@ public static class PortShaderWarmup
 		Node2D host,
 		Node node,
 		int restFrames,
+		long slowThresholdMs,
 		int slowExtraFrames,
 		Stopwatch sw)
 	{
@@ -486,12 +591,170 @@ public static class PortShaderWarmup
 		{
 			await YieldFrames(tree, remaining);
 		}
-		if (slowExtraFrames > 0 && firstFrameMs > SlowFrameMs)
+		if (slowExtraFrames > 0 && firstFrameMs > slowThresholdMs)
 		{
 			await YieldFrames(tree, slowExtraFrames);
 		}
 
 		SafeQueueFree(node);
+	}
+
+	private static void CreateProgressOverlay(SceneTree tree, int current, int total)
+	{
+		DestroyProgressOverlay();
+		if (tree.Root == null || !GodotObject.IsInstanceValid(tree.Root))
+		{
+			return;
+		}
+
+		var layer = new CanvasLayer
+		{
+			Name = "PortShaderWarmupProgressLayer",
+			Layer = 127,
+		};
+
+		var panelStyle = new StyleBoxFlat
+		{
+			BgColor = new Color(0.06f, 0.07f, 0.10f, 0.86f),
+			BorderColor = new Color(0.85f, 0.72f, 0.38f, 0.55f),
+		};
+		panelStyle.SetBorderWidthAll(1);
+		panelStyle.SetCornerRadiusAll(8);
+		panelStyle.SetContentMargin(Side.Left, 14f);
+		panelStyle.SetContentMargin(Side.Right, 12f);
+		panelStyle.SetContentMargin(Side.Top, 7f);
+		panelStyle.SetContentMargin(Side.Bottom, 7f);
+
+		var panel = new PanelContainer
+		{
+			Name = "PortWarmupProgressPanel",
+			MouseFilter = Control.MouseFilterEnum.Pass,
+			AnchorLeft = 0.5f,
+			AnchorRight = 0.5f,
+			AnchorTop = 1f,
+			AnchorBottom = 1f,
+			GrowHorizontal = Control.GrowDirection.Both,
+			GrowVertical = Control.GrowDirection.Begin,
+			OffsetBottom = -(PortSafeArea.BottomInset + 10f),
+		};
+		panel.AddThemeStyleboxOverride("panel", panelStyle);
+
+		var hbox = new HBoxContainer
+		{
+			MouseFilter = Control.MouseFilterEnum.Pass,
+			Alignment = BoxContainer.AlignmentMode.Center,
+		};
+		hbox.AddThemeConstantOverride("separation", 12);
+
+		var label = new Label
+		{
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+			VerticalAlignment = VerticalAlignment.Center,
+		};
+		label.AddThemeFontSizeOverride("font_size", 15);
+		label.AddThemeColorOverride("font_color", new Color(0.96f, 0.94f, 0.88f, 0.98f));
+
+		var barBg = new StyleBoxFlat { BgColor = new Color(0.18f, 0.20f, 0.25f, 0.95f) };
+		barBg.SetCornerRadiusAll(5);
+		var barFill = new StyleBoxFlat { BgColor = new Color(0.88f, 0.69f, 0.25f, 0.95f) };
+		barFill.SetCornerRadiusAll(5);
+
+		var bar = new ProgressBar
+		{
+			MouseFilter = Control.MouseFilterEnum.Ignore,
+			CustomMinimumSize = new Vector2(180f, 14f),
+			SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+			ShowPercentage = false,
+			MinValue = 0.0,
+			MaxValue = Math.Max(1, total),
+			Value = Math.Clamp(current, 0, Math.Max(1, total)),
+		};
+		bar.AddThemeStyleboxOverride("background", barBg);
+		bar.AddThemeStyleboxOverride("fill", barFill);
+
+		var pauseBtn = new Button
+		{
+			Text = "Tạm dừng",
+			MouseFilter = Control.MouseFilterEnum.Stop,
+			CustomMinimumSize = new Vector2(96f, 30f),
+		};
+		pauseBtn.AddThemeFontSizeOverride("font_size", 14);
+		pauseBtn.Connect(BaseButton.SignalName.Pressed, Callable.From(OnPauseButtonPressed));
+
+		hbox.AddChild(label);
+		hbox.AddChild(bar);
+		hbox.AddChild(pauseBtn);
+		panel.AddChild(hbox);
+		layer.AddChild(panel);
+		tree.Root.AddChild(layer);
+
+		_uiLayer = layer;
+		_uiPanel = panel;
+		_uiLabel = label;
+		_uiBar = bar;
+		_uiPauseButton = pauseBtn;
+
+		UpdateProgressOverlay(current, total);
+	}
+
+	private static void OnPauseButtonPressed()
+	{
+		_backgroundStoppedForSession = true;
+		DestroyProgressOverlay();
+		Log.Info("[PortShaderWarmup] User tapped Pause; stopping background warmup for this session.");
+	}
+
+	private static void UpdateProgressOverlay(int current, int total)
+	{
+		if (_uiLabel == null || !GodotObject.IsInstanceValid(_uiLabel))
+		{
+			return;
+		}
+		int safeTotal = Math.Max(1, total);
+		int clamped = Math.Clamp(current, 0, safeTotal);
+		int pct = (int)Math.Round(clamped * 100.0 / safeTotal);
+		_uiLabel.Text = string.Format(
+			CultureInfo.InvariantCulture,
+			"Đang tối ưu hiệu ứng lần đầu: {0} / {1} ({2}%)",
+			clamped, safeTotal, pct
+		);
+		if (_uiBar != null && GodotObject.IsInstanceValid(_uiBar))
+		{
+			_uiBar.MaxValue = safeTotal;
+			_uiBar.Value = clamped;
+		}
+		if (_uiPanel != null && GodotObject.IsInstanceValid(_uiPanel))
+		{
+			_uiPanel.OffsetBottom = -(PortSafeArea.BottomInset + 10f);
+		}
+	}
+
+	private static void ShowCompletionBanner(int total)
+	{
+		if (_uiLabel == null || !GodotObject.IsInstanceValid(_uiLabel))
+		{
+			return;
+		}
+		_uiLabel.Text = "Tối ưu hoàn tất! (100%)";
+		if (_uiBar != null && GodotObject.IsInstanceValid(_uiBar))
+		{
+			_uiBar.MaxValue = Math.Max(1, total);
+			_uiBar.Value = Math.Max(1, total);
+		}
+		if (_uiPauseButton != null && GodotObject.IsInstanceValid(_uiPauseButton))
+		{
+			_uiPauseButton.Visible = false;
+		}
+	}
+
+	private static void DestroyProgressOverlay()
+	{
+		SafeQueueFree(_uiLayer);
+		_uiLayer = null;
+		_uiPanel = null;
+		_uiLabel = null;
+		_uiBar = null;
+		_uiPauseButton = null;
 	}
 
 	private static Node2D BuildMaterialWarmupContainer(Material mat)
@@ -1158,13 +1421,15 @@ public static class PortShaderWarmup
 		var ordered = new List<string>();
 		var seen = new HashSet<string>(StringComparer.Ordinal);
 
-		foreach (string dir in MaterialScanDirs)
-		{
-			CollectPaths(dir, ordered, seen, scenesOnly: false);
-		}
+		// Priority 1 & 2: combat/card VFX and card scenes first so gameplay shaders finish earliest.
 		foreach (string dir in SceneScanDirs)
 		{
 			CollectPaths(dir, ordered, seen, scenesOnly: true);
+		}
+		// Priority 3: standalone shaders and materials.
+		foreach (string dir in MaterialScanDirs)
+		{
+			CollectPaths(dir, ordered, seen, scenesOnly: false);
 		}
 		return ordered;
 	}
