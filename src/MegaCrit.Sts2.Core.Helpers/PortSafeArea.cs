@@ -48,7 +48,7 @@ internal static class PortSafeArea
 	private static Rect2I _lastSafeArea;
 	private static DisplayServer.ScreenOrientation _lastOrientation = (DisplayServer.ScreenOrientation)(-1);
 
-	private static bool IsIos => OS.HasFeature("ios") || OS.GetName() == "iOS";
+	private static bool IsIos => PortPlatform.IsIos;
 
 	public static float LeftInset { get; private set; }
 

@@ -46,7 +46,7 @@ internal static class PortCardPreview
 	private static bool _pendingDismiss;
 	private static bool _dismissScheduled;
 
-	private static bool IsIos => OS.HasFeature("ios") || OS.GetName() == "iOS";
+	private static bool IsIos => PortPlatform.IsIos;
 
 	public static Vector2 HandPositionOffset => IsIos ? new Vector2(0f, IosHandLift) : Vector2.Zero;
 

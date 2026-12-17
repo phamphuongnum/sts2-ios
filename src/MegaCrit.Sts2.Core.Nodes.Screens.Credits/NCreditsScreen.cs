@@ -461,6 +461,7 @@ public class NCreditsScreen : Control, IScreenContext
 
 	public override void _GuiInput(InputEvent inputEvent)
 	{
+		if (MegaCrit.Sts2.Core.Helpers.PortTouchScroll.HandleCreditsGuiInput(this, inputEvent, ref _targetPosition, CloseScreenDebug)) return; // [PORT]
 		if (inputEvent is InputEventMouseButton inputEventMouseButton && inputEventMouseButton.ButtonIndex == MouseButton.Left && inputEventMouseButton.Pressed)
 		{
 			CloseScreenDebug();

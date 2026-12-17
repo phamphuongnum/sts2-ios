@@ -82,10 +82,12 @@ public class NullPlatformUtilStrategy : IPlatformUtilStrategy
 
 	public void OpenVirtualKeyboard()
 	{
+		PortPlatform.OpenVirtualKeyboard(); // [PORT]
 	}
 
 	public void CloseVirtualKeyboard()
 	{
+		PortPlatform.CloseVirtualKeyboard(); // [PORT]
 	}
 
 	public void SetRichPresence(string token, string? playerGroup, int? groupSize)

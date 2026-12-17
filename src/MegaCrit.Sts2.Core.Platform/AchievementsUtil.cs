@@ -29,6 +29,7 @@ public static class AchievementsUtil
 	/// </param>
 	public static void Unlock(Achievement achievement, Player? localPlayer)
 	{
+		MegaCrit.Sts2.Core.Helpers.PortPlatform.UnlockLocalAchievement(achievement, localPlayer, _platform, () => AchievementsChanged?.Invoke()); // [PORT]
 	}
 
 	/// <summary>

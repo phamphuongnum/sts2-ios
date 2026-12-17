@@ -16,7 +16,7 @@ internal static class PortFpsOverlay
 	private static double _lastUpdateMs = -1e9;
 	private static float _lastTopInset = -1f;
 
-	private static bool IsIos => OS.HasFeature("ios") || OS.GetName() == "iOS";
+	private static bool IsIos => PortPlatform.IsIos;
 
 	public static void Attach(Window? window)
 	{

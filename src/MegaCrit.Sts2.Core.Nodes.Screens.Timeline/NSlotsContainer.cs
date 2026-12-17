@@ -212,6 +212,7 @@ public class NSlotsContainer : Control
 	/// <param name="inputEvent"></param>
 	private void ProcessScrollEvent(InputEvent inputEvent)
 	{
+		MegaCrit.Sts2.Core.Helpers.PortTouchScroll.HandleTimelineScroll(inputEvent, _isDragging, ref _targetPosition); // [PORT]
 		if (inputEvent is InputEventMouseButton inputEventMouseButton)
 		{
 			if (inputEventMouseButton.ButtonIndex == MouseButton.WheelUp)
