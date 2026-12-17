@@ -74,8 +74,11 @@ public class NMuteInBackgroundHandler : Node
 
 	private bool _loggedEnvironment;
 
+	private bool _mutedOnIos; // [PORT]
+
 	public override void _Notification(int what)
 	{
+		if (OS.HasFeature("ios") || OS.GetName() == "iOS") { long n = what; if (n == MainLoop.NotificationApplicationPaused || n == MainLoop.NotificationApplicationFocusOut) { _tween?.Kill(); _tween = null; if (NGame.Instance?.AudioManager != null && NGame.Instance?.DebugAudio != null) { SetMasterVolume(0f); _mutedOnIos = true; Log.Info($"MuteInBackground(iOS): Muted immediately (what={n})"); } return; } if (n == MainLoop.NotificationApplicationResumed || n == MainLoop.NotificationApplicationFocusIn) { if (_mutedOnIos && NGame.Instance?.AudioManager != null && NGame.Instance?.DebugAudio != null) { _mutedOnIos = false; float vol = SaveManager.Instance?.SettingsSave?.VolumeMaster ?? 1f; SetMasterVolume(vol); Log.Info($"MuteInBackground(iOS): Restored volume to {vol} (what={n})"); } return; } } // [PORT]
 		if ((long)what == 1005)
 		{
 			if (!_loggedEnvironment)

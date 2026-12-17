@@ -981,6 +981,7 @@ public class NGame : Control
 		{
 			Quit();
 		}
+		if (OS.HasFeature("ios") || OS.GetName() == "iOS") { if ((long)what == MainLoop.NotificationApplicationPaused) { try { if (SaveManager.Instance?.SettingsSave != null) SaveManager.Instance.SaveSettings(); if (SaveManager.Instance?.IsProfileInitialized == true) { SaveManager.Instance.SavePrefsFile(); SaveManager.Instance.SaveProgressFile(); } } catch (Exception ex) { Log.Warn("[Port] Pause save flush failed: " + ex.Message); } } else if ((long)what == MainLoop.NotificationOsMemoryWarning) { PortMemoryPressure.OnMemoryWarning(); } } // [PORT]
 	}
 
 	public void Quit()
