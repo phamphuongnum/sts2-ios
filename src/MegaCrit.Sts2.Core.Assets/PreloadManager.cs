@@ -132,6 +132,7 @@ public static class PreloadManager
 		list.Add(actModel.RestSiteBackgroundPath);
 		list.AddRange(restSiteOptions.SelectMany((RestSiteOption s) => s.AssetPaths));
 		await LoadRoomAssets("RestSite Room", new _003C_003Ez__ReadOnlyList<string>(list));
+		if (PortPlatform.IsIos) await PortShaderWarmup.WarmupAssetPathsAsync(list, 450); // [PORT]
 	}
 
 	private static async Task LoadRoomAssets(string roomName, IEnumerable<string> additionalAssets)
@@ -169,6 +170,7 @@ public static class PreloadManager
 		IEnumerable<string> assetsToUnloadSet = loadedCacheAssets.Except(hashSet2);
 		IEnumerable<string> needLoaded = hashSet2.Except(loadedCacheAssets);
 		Cache.UnloadAssets(assetsToUnloadSet);
+		if (PortPlatform.IsIos && Godot.Engine.GetMainLoop() is Godot.SceneTree _portSt) await _portSt.ToSignal(_portSt, Godot.SceneTree.SignalName.ProcessFrame); // [PORT]
 		await Task.Yield();
 		if (!Enabled)
 		{

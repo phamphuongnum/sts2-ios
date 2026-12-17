@@ -108,7 +108,7 @@ public class NDisplayDropdown : NSettingsDropdown
 			_currentOptionLabel.SetTextAutoSize(_optionString.GetFormattedText());
 			SaveManager.Instance.SettingsSave.TargetDisplay = _currentDisplayIndex;
 			NResolutionDropdown? instance = NResolutionDropdown.Instance;
-			if (instance != null && instance.IsNodeReady())
+			if (instance != null && GodotObject.IsInstanceValid(instance) && instance.IsNodeReady()) // [PORT]
 			{
 				NResolutionDropdown.Instance.RefreshCurrentlySelectedResolution();
 				NResolutionDropdown.Instance.PopulateDropdownItems();

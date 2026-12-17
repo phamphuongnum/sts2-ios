@@ -83,7 +83,7 @@ public class AssetCache
 			if (!_missedCacheAssets.Contains(item))
 			{
 				Resource resource = RemoveAndGetResource(item);
-				if (resource != null && GodotObject.IsInstanceValid(resource))
+				if (resource != null && GodotObject.IsInstanceValid(resource) && !(MegaCrit.Sts2.Core.Helpers.PortPlatform.IsIos && resource is PackedScene)) // [PORT]
 				{
 					Callable.From(resource.Dispose).CallDeferred();
 				}
@@ -105,7 +105,7 @@ public class AssetCache
 		foreach (string missedCacheAsset in _missedCacheAssets)
 		{
 			Resource resource = RemoveAndGetResource(missedCacheAsset);
-			if (resource != null && GodotObject.IsInstanceValid(resource))
+			if (resource != null && GodotObject.IsInstanceValid(resource) && !(MegaCrit.Sts2.Core.Helpers.PortPlatform.IsIos && resource is PackedScene)) // [PORT]
 			{
 				Callable.From(resource.Dispose).CallDeferred();
 			}

@@ -1081,14 +1081,14 @@ public class NGame : Control
 	public async Task GoToTimeline()
 	{
 		await Transition.FadeOut();
-		if (OS.HasFeature("ios") || OS.GetName() == "iOS") { foreach (Node c in RootSceneContainer.GetChildren()) { RootSceneContainer.RemoveChildSafely(c); c.QueueFreeSafely(); } RunManager.Instance.CleanUp(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true); await PreloadManager.LoadMainMenuEssentials(); } else { RunManager.Instance.CleanUp(); await PreloadManager.LoadCommonAndMainMenuAssets(); }
+		if (PortPlatform.IsIos) { await PortMemoryPressure.CleanUpBeforeMainMenuAsync(this); } else { RunManager.Instance.CleanUp(); await PreloadManager.LoadCommonAndMainMenuAssets(); } // [PORT]
 		await LoadMainMenu(openTimeline: true);
 	}
 
 	public async Task ReturnToMainMenu()
 	{
 		await Transition.FadeOut();
-		if (OS.HasFeature("ios") || OS.GetName() == "iOS") { foreach (Node c in RootSceneContainer.GetChildren()) { RootSceneContainer.RemoveChildSafely(c); c.QueueFreeSafely(); } RunManager.Instance.CleanUp(); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true); await PreloadManager.LoadMainMenuEssentials(); } else { RunManager.Instance.CleanUp(); await PreloadManager.LoadCommonAndMainMenuAssets(); }
+		if (PortPlatform.IsIos) { await PortMemoryPressure.CleanUpBeforeMainMenuAsync(this); } else { RunManager.Instance.CleanUp(); await PreloadManager.LoadCommonAndMainMenuAssets(); } // [PORT]
 		await LoadMainMenu();
 	}
 
