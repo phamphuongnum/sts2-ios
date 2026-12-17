@@ -17,12 +17,20 @@ on:
         required: false
         type: boolean
         default: false
+      runner:
+        description: 'macOS runner (macos-15-intel avoids long queue; macos-15 is Apple Silicon)'
+        required: false
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-15
+        default: macos-15-intel
 
 permissions: {}
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 60
 
     permissions:
