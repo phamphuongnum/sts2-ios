@@ -1,24 +1,48 @@
 #!/usr/bin/env bash
-# 用自己的 p12 给 sts2-unsigned.ipa 正确签名。
-# 用法：./SIGN_IOS.sh <identity> [ipa]
-#   identity 例：'iPhone Distribution: Your Name (ABCDE12XYZ)'
-# 用 `security find-identity -v -p codesigning` 查可用 identity。
+# Sign sts2-unsigned.ipa with a local Apple signing identity on macOS.
+# Usage: ./SIGN_IOS.sh <identity> [ipa] [mobileprovision]
+#   identity example: 'Apple Development: Your Name (ABCDE12XYZ)'
+#   List identities:  security find-identity -v -p codesigning
+#   You can also pass PROVISIONING_PROFILE=/path/to/profile.mobileprovision.
 set -euo pipefail
 
-IDENTITY="${1:?需要签名 identity}"
+IDENTITY="${1:?Signing identity is required}"
 IPA="${2:-sts2-unsigned.ipa}"
+PROVISION="${3:-${PROVISIONING_PROFILE:-}}"
+OUT="${OUT:-sts2-signed.ipa}"
+
+[ -f "$IPA" ] || { echo "ERROR: IPA not found: $IPA" >&2; exit 1; }
+if [ -n "$PROVISION" ] && [ ! -f "$PROVISION" ]; then
+  echo "ERROR: Provisioning profile not found: $PROVISION" >&2
+  exit 1
+fi
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-echo "==> 解包 $IPA"
+echo "==> Unpacking $IPA"
 unzip -q "$IPA" -d "$WORK"
 APP="$WORK/Payload/sts2.app"
+[ -d "$APP" ] || { echo "ERROR: Payload/sts2.app missing inside $IPA" >&2; exit 1; }
+
 ENT="$APP/sts2.entitlements"
 [ -f "$ENT" ] || ENT=""
 
-sign() {
+if [ -n "$PROVISION" ]; then
+  echo "==> Embedding provisioning profile: $(basename "$PROVISION")"
+  cp "$PROVISION" "$APP/embedded.mobileprovision"
+fi
+
+# Embedded frameworks/dylibs MUST NOT inherit the main app's entitlements.
+sign_embedded() {
   local target="$1"
-  echo "    sign $(basename "$target")"
+  echo "    sign embedded $(basename "$target")"
+  codesign -f -s "$IDENTITY" --timestamp=none "$target"
+}
+
+sign_app() {
+  local target="$1"
+  echo "    sign app $(basename "$target")"
   if [ -n "$ENT" ]; then
     codesign -f -s "$IDENTITY" --entitlements "$ENT" --timestamp=none "$target"
   else
@@ -26,36 +50,34 @@ sign() {
   fi
 }
 
-echo "==> 先签内嵌二进制（关键：Frameworks 里的 dylib 必须先签，否则 dlopen 被内核拒绝 → 黑屏）"
+echo "==> Signing embedded frameworks and dylibs (without app entitlements)"
 for f in "$APP"/Frameworks/*; do
-  [ -e "$f" ] && sign "$f"
+  [ -e "$f" ] && sign_embedded "$f"
 done
-# dylibs 目录里如果还有别的动态库也一并签
 if [ -d "$APP/dylibs" ]; then
-  find "$APP/dylibs" -type f -name '*.dylib' -print0 | while IFS= read -r -d '' f; do sign "$f"; done
+  while IFS= read -r -d '' f; do
+    sign_embedded "$f"
+  done < <(find "$APP/dylibs" -type f -name '*.dylib' -print0)
 fi
 
-# 灵动岛扩展：PlugIns 里的 appex 必须先于外壳签，而且必须用扩展自己的 entitlements。
-# 漏签的嵌套扩展会被安装器直接丢弃（或装上但不注册），表现就是「灵动岛完全没效果」。
 if [ -d "$APP/PlugIns" ]; then
-  echo "==> 签嵌套扩展（灵动岛 appex）"
+  echo "==> Signing nested extensions (PlugIns/*.appex)"
   for appex in "$APP"/PlugIns/*.appex; do
     [ -d "$appex" ] || continue
-    APPEX_ENT="$appex/$(basename "$appex" .appex).entitlements"
+    APPEX_NAME="$(basename "$appex" .appex)"
+    APPEX_ENT="$appex/$APPEX_NAME.entitlements"
     [ -f "$APPEX_ENT" ] || APPEX_ENT=""
-    # 扩展里的二进制先签
-    if [ -f "$appex/$(basename "$appex" .appex)" ]; then
+    for f in "$appex"/Frameworks/*; do
+      [ -e "$f" ] && sign_embedded "$f"
+    done
+    if [ -f "$appex/$APPEX_NAME" ]; then
       if [ -n "$APPEX_ENT" ]; then
-        codesign -f -s "$IDENTITY" --entitlements "$APPEX_ENT" --timestamp=none "$appex/$(basename "$appex" .appex)"
+        codesign -f -s "$IDENTITY" --entitlements "$APPEX_ENT" --timestamp=none "$appex/$APPEX_NAME"
       else
-        codesign -f -s "$IDENTITY" --timestamp=none "$appex/$(basename "$appex" .appex)"
+        codesign -f -s "$IDENTITY" --timestamp=none "$appex/$APPEX_NAME"
       fi
     fi
-    for f in "$appex"/Frameworks/*; do
-      [ -e "$f" ] && sign "$f"
-    done
-    # 再签扩展包本身
-    echo "    sign $(basename "$appex")"
+    echo "    sign extension $(basename "$appex")"
     if [ -n "$APPEX_ENT" ]; then
       codesign -f -s "$IDENTITY" --entitlements "$APPEX_ENT" --timestamp=none "$appex"
     else
@@ -64,23 +86,23 @@ if [ -d "$APP/PlugIns" ]; then
   done
 fi
 
-echo "==> 再签 app 外壳"
-sign "$APP"
+echo "==> Signing main app bundle"
+sign_app "$APP"
 
-echo "==> 校验"
+echo "==> Verifying signature"
 codesign --verify --deep --strict --verbose=2 "$APP"
-echo "--- 内嵌 dylib 的签名信息 ---"
+echo "--- Embedded sts2.dylib signature ---"
 codesign -dvvv "$APP/Frameworks/sts2.dylib" 2>&1 | grep -E 'Identifier|Authority|TeamIdentifier|CDHash' || true
 if [ -d "$APP/PlugIns" ]; then
-  echo "--- 扩展的签名信息 ---"
+  echo "--- Extension signatures ---"
   for appex in "$APP"/PlugIns/*.appex; do
     [ -d "$appex" ] || continue
     codesign -dvvv "$appex" 2>&1 | grep -E 'Identifier|Authority|TeamIdentifier|CDHash' || true
   done
 fi
 
-OUT="sts2-signed.ipa"
 rm -f "$OUT"
 ( cd "$WORK" && zip -qry "$OLDPWD/$OUT" Payload )
-echo "==> 完成：$OUT ($(stat -c%s "$OUT") 字节)"
-echo "用 Sideloadly / AltStore / Xcode Devices 安装这个文件。"
+OUT_SIZE="$(stat -f%z "$OUT" 2>/dev/null || stat -c%s "$OUT")"
+echo "==> Done: $OUT ($OUT_SIZE bytes)"
+echo "Install with Sideloadly / AltStore / SideStore / Xcode Devices."
