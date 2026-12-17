@@ -6,7 +6,8 @@ iOS (arm64, iOS 14.0+) port of **Slay the Spire 2** (`v0.111.1`), built on **God
 
 | Path | Description |
 |---|---|
-| `src/` | C# game source, iOS touch adapter (`TouchInputAdapter`), and NativeAOT entry point (`Main.cs`) |
+| `src/` | C# game source (minimal `// [PORT]` hooks), iOS touch adapter (`TouchInputAdapter`), and NativeAOT entry point (`Main.cs`) |
+| `port/` | Standalone iOS port helpers (`PortPlatform`, `PortSafeArea`, `PortCardPreview`, `PortTouchScroll`, `PortShaderWarmup`, `PortFrameGovernor`, `PortFpsOverlay`, `PortMemoryPressure`, `PortParticleTuner`) |
 | `tools/` | Build & patching utilities (`BfiPatch`, `BfiScan`, `TypeFlags`, `patch_pbxproj.py`, `weaken_fmod_bind.py`, `refresh_release_notes.py`) |
 | `sts2.xcodeproj/` | Xcode project template configured for `arm64`, iOS 14.0+, landscape orientation, and embedded frameworks |
 | `sts2/` | iOS app shell (`Info.plist`, entitlements, launch assets) |

@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <Compile Include="src/**/*.cs" />
+    <Compile Include="port/**/*.cs" />
     <Compile Include="addons/**/*.cs" />
     <Compile Include="RiderTestRunner/**/*.cs" Condition="'$(Configuration)' != 'ExportRelease'" />
   </ItemGroup>
