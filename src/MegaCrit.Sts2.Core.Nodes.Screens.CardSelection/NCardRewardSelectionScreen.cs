@@ -253,6 +253,7 @@ public class NCardRewardSelectionScreen : Control, IOverlayScreen, IScreenContex
 		_banner.label.SetTextAutoSize(new LocString("gameplay_ui", "CHOOSE_CARD_HEADER").GetRawText());
 		_banner.AnimateIn();
 		RefreshOptions(_options, _extraOptions);
+		PortSafeArea.ApplyCardSelectionScreen(this, _cardRow, _rewardAlternativesContainer, _options.Count, 350f); // [PORT]
 		UpdateControllerIcons();
 		NControllerManager.Instance.Connect(NControllerManager.SignalName.MouseDetected, Callable.From(UpdateControllerIcons));
 		NControllerManager.Instance.Connect(NControllerManager.SignalName.ControllerDetected, Callable.From(UpdateControllerIcons));
@@ -317,6 +318,7 @@ public class NCardRewardSelectionScreen : Control, IOverlayScreen, IScreenContex
 			child.FocusNeighborLeft = ((num2 > 0) ? _cardRow.GetChild(num2 - 1).GetPath() : _cardRow.GetChild(_cardRow.GetChildCount() - 1).GetPath());
 			child.FocusNeighborRight = ((num2 < _cardRow.GetChildCount() - 1) ? _cardRow.GetChild(num2 + 1).GetPath() : _cardRow.GetChild(0).GetPath());
 		}
+		PortSafeArea.UpdateCardRowScale(this, _cardRow, _options.Count, 350f); // [PORT]
 		Callable.From(() =>
 		{
 			ActiveScreenContext.Instance.FocusOnDefaultControl();

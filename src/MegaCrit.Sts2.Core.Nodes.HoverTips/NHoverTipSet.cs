@@ -402,7 +402,7 @@ public class NHoverTipSet : Control
 			_textHoverTipContainer.GlobalPosition = hitbox.GlobalPosition;
 			_textHoverTipContainer.Position += Vector2.Left * _textHoverTipContainer.Size.X - new Vector2(10f, 0f);
 			_textHoverTipContainer.ReverseFill = true;
-			_cardHoverTipContainer.LayoutResizeAndReposition(hitbox.GlobalPosition + new Vector2(hitbox.Size.X, 0f) * hitbox.Scale, HoverTipAlignment.Right);
+			_cardHoverTipContainer.LayoutResizeAndReposition(hitbox.GlobalPosition + new Vector2(hitbox.Size.X, 0f) * hitbox.Scale * PortSafeArea.GetCardHolderParentScale(holder), HoverTipAlignment.Right); // [PORT]
 		}
 		else
 		{
@@ -412,7 +412,7 @@ public class NHoverTipSet : Control
 				globalPosition += Vector2.Left * 15f;
 			}
 			_cardHoverTipContainer.LayoutResizeAndReposition(globalPosition, HoverTipAlignment.Left);
-			_textHoverTipContainer.GlobalPosition = hitbox.GlobalPosition + new Vector2(hitbox.Size.X + 10f, 0f) * hitbox.Scale * holder.Scale;
+			_textHoverTipContainer.GlobalPosition = hitbox.GlobalPosition + new Vector2(hitbox.Size.X + 10f, 0f) * hitbox.Scale * PortSafeArea.GetCardHolderVisualScale(holder); // [PORT]
 		}
 		CorrectVerticalOverflow();
 		CorrectHorizontalOverflow();

@@ -158,7 +158,7 @@ public class NChoiceSelectionSkipButton : NButton
 		_image = GetNode<TextureRect>("Image");
 		_label = GetNode<MegaLabel>("Label");
 		_hsv = (ShaderMaterial)_image.Material;
-		_showPosition = Position;
+		_showPosition = Position + MegaCrit.Sts2.Core.Helpers.PortSafeArea.GetCardSelectionBottomOffset(this); // [PORT]
 		if (_optionName != null)
 		{
 			_label.SetTextAutoSize(_optionName);

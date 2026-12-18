@@ -325,6 +325,7 @@ public class NChooseACardSelectionScreen : Control, IOverlayScreen, IScreenConte
 		NControllerManager.Instance.Connect(NControllerManager.SignalName.MouseDetected, Callable.From(UpdateControllerIcons));
 		NControllerManager.Instance.Connect(NControllerManager.SignalName.ControllerDetected, Callable.From(UpdateControllerIcons));
 		NInputManager.Instance.Connect(NInputManager.SignalName.InputRebound, Callable.From(UpdateControllerIcons));
+		PortSafeArea.ApplyCardSelectionScreen(this, _cardRow, null, _cards.Count, 340f); // [PORT]
 	}
 
 	public override void _ExitTree()

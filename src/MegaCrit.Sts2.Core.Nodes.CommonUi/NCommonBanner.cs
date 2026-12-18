@@ -114,7 +114,7 @@ public class NCommonBanner : Control
 
 	private void OnWindowChange()
 	{
-		_showPos = new Vector2(GetViewportRect().Size.X * 0.5f, GetViewportRect().Size.Y * 0.5f) - _imgOffset;
+		_showPos = new Vector2(GetViewportRect().Size.X * 0.5f, GetViewportRect().Size.Y * 0.5f) - _imgOffset + PortSafeArea.GetBannerOffset(this); // [PORT]
 		_hidePos = _showPos + _hideOffset;
 		Position = _showPos;
 	}

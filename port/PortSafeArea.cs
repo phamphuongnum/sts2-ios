@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.Globalization;
 using Godot;
 using MegaCrit.Sts2.Core.Logging;
+using MegaCrit.Sts2.Core.Nodes.Cards;
+using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Debug;
 using MegaCrit.Sts2.Core.Nodes.Relics;
 using MegaCrit.Sts2.Core.Nodes.Screens;
 using MegaCrit.Sts2.Core.Nodes.Screens.CardLibrary;
+using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
 using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 
 namespace MegaCrit.Sts2.Core.Helpers;
@@ -38,12 +41,33 @@ internal static class PortSafeArea
 		}
 	}
 
+	private readonly struct CardSelectionLayoutInfo
+	{
+		public readonly Control CardRow;
+		public readonly Control? BottomContainer;
+		public readonly int CardCount;
+		public readonly float CardSpacing;
+
+		public CardSelectionLayoutInfo(Control cardRow, Control? bottomContainer, int cardCount, float cardSpacing)
+		{
+			CardRow = cardRow;
+			BottomContainer = bottomContainer;
+			CardCount = cardCount;
+			CardSpacing = cardSpacing;
+		}
+	}
+
 	private const double PollIntervalMs = 250.0;
 	private static readonly Vector2 MainMenuButtonsScale = new Vector2(1.15f, 1.15f);
 	private static readonly Vector2 ProfileButtonScale = new Vector2(1.2f, 1.2f);
+	private const float CardSelectionTargetScale = 1.50f;
+	private const float CardSelectionBannerShiftY = -100f;
+	private const float CardSelectionRowShiftY = -68f;
+	private const float CardSelectionBottomMaxShiftY = 36f;
 
 	private static readonly Dictionary<ulong, ControlBase> _baseOffsets = new Dictionary<ulong, ControlBase>();
 	private static readonly Dictionary<ulong, Node> _trackedRoots = new Dictionary<ulong, Node>();
+	private static readonly Dictionary<ulong, CardSelectionLayoutInfo> _cardSelectionLayouts = new Dictionary<ulong, CardSelectionLayoutInfo>();
 
 	private static Window? _window;
 	private static bool _attached;
@@ -64,6 +88,117 @@ internal static class PortSafeArea
 	public static Vector2 BottomLeftInset => IsIos ? new Vector2(LeftInset, -BottomInset) : Vector2.Zero;
 
 	public static Vector2 BottomRightInset => IsIos ? new Vector2(-RightInset, -BottomInset) : Vector2.Zero;
+
+	/// <summary>
+	/// Shifts NCommonBanner upward on iOS card selection screens so larger cards have generous
+	/// vertical clearance below the banner while staying well clear of the top bar.
+	/// </summary>
+	public static Vector2 GetBannerOffset(Control? banner)
+	{
+		if (!IsIos || !IsInsideCardSelectionScreen(banner))
+		{
+			return Vector2.Zero;
+		}
+		return new Vector2(0f, CardSelectionBannerShiftY);
+	}
+
+	/// <summary>
+	/// Shifts bottom action buttons (e.g. Skip) slightly downward on iOS card selection screens
+	/// while respecting BottomInset so the button stays cleanly above the home indicator.
+	/// </summary>
+	public static Vector2 GetCardSelectionBottomOffset(Control? ctrl)
+	{
+		if (!IsIos || !IsInsideCardSelectionScreen(ctrl))
+		{
+			return Vector2.Zero;
+		}
+		return new Vector2(0f, ComputeCardSelectionBottomShiftY());
+	}
+
+	/// <summary>
+	/// Enlarges and re-centers the card row on iOS Choose-a-Card screens (NCardRewardSelectionScreen
+	/// and NChooseACardSelectionScreen) so card text is comfortably legible on phone screens.
+	/// Auto-fits horizontally for 4-5+ cards or narrower viewports (e.g. iPad).
+	/// </summary>
+	public static void ApplyCardSelectionScreen(
+		Control? screen,
+		Control? cardRow,
+		Control? bottomContainer,
+		int cardCount,
+		float cardSpacing)
+	{
+		if (!IsIos || screen == null || cardRow == null
+			|| !GodotObject.IsInstanceValid(screen) || !GodotObject.IsInstanceValid(cardRow))
+		{
+			return;
+		}
+
+		ulong id = screen.GetInstanceId();
+		_trackedRoots[id] = screen;
+		_cardSelectionLayouts[id] = new CardSelectionLayoutInfo(cardRow, bottomContainer, cardCount, cardSpacing);
+
+		ApplyShiftIfChanged(cardRow, 0f, CardSelectionRowShiftY);
+		UpdateCardRowScale(screen, cardRow, cardCount, cardSpacing);
+
+		if (bottomContainer != null && GodotObject.IsInstanceValid(bottomContainer))
+		{
+			ApplyShiftIfChanged(bottomContainer, 0f, ComputeCardSelectionBottomShiftY());
+		}
+	}
+
+	/// <summary>
+	/// Updates the scale of the card row on an iOS Choose-a-Card screen (e.g. after option reroll
+	/// or orientation/viewport size change).
+	/// </summary>
+	public static void UpdateCardRowScale(Control? screen, Control? cardRow, int cardCount, float cardSpacing)
+	{
+		if (!IsIos || screen == null || cardRow == null
+			|| !GodotObject.IsInstanceValid(screen) || !GodotObject.IsInstanceValid(cardRow))
+		{
+			return;
+		}
+
+		ulong id = screen.GetInstanceId();
+		if (_cardSelectionLayouts.TryGetValue(id, out CardSelectionLayoutInfo existing))
+		{
+			_cardSelectionLayouts[id] = new CardSelectionLayoutInfo(cardRow, existing.BottomContainer, cardCount, cardSpacing);
+		}
+
+		Rect2 visible = screen.GetViewportRect();
+		float availWidth = visible.Size.X - LeftInset - RightInset - 80f;
+		int count = Math.Max(1, cardCount);
+		float baseWidth = (count - 1) * cardSpacing + NCard.defaultSize.X * NCardHolder.smallScale.X;
+		float fitWidth = (availWidth > 0f && baseWidth > 0f) ? (availWidth / baseWidth) : CardSelectionTargetScale;
+		float scale = Mathf.Clamp(Mathf.Min(CardSelectionTargetScale, fitWidth), 1.0f, CardSelectionTargetScale);
+
+		cardRow.PivotOffset = Vector2.Zero;
+		cardRow.Scale = new Vector2(scale, scale);
+	}
+
+	/// <summary>
+	/// Returns the parent Control scale of a card holder on iOS (Vector2.One elsewhere) so hover tips
+	/// align cleanly next to enlarged card rows without overlapping the card text.
+	/// </summary>
+	public static Vector2 GetCardHolderParentScale(NCardHolder? holder)
+	{
+		if (!IsIos || holder == null || !GodotObject.IsInstanceValid(holder))
+		{
+			return Vector2.One;
+		}
+		return holder.GetParent() is Control parent ? parent.Scale : Vector2.One;
+	}
+
+	/// <summary>
+	/// Returns the effective visual scale of a card holder including its parent container scale on iOS.
+	/// </summary>
+	public static Vector2 GetCardHolderVisualScale(NCardHolder? holder)
+	{
+		if (holder == null || !GodotObject.IsInstanceValid(holder))
+		{
+			return Vector2.One;
+		}
+		return holder.Scale * GetCardHolderParentScale(holder);
+	}
 
 	/// <summary>
 	/// Returns the iOS safe-area offset for an NBackButton. On NCardLibrary, shifts the button
@@ -295,6 +430,7 @@ internal static class PortSafeArea
 			foreach (ulong id in stale)
 			{
 				_trackedRoots.Remove(id);
+				_cardSelectionLayouts.Remove(id);
 			}
 		}
 		PruneBaseOffsets();
@@ -350,6 +486,13 @@ internal static class PortSafeArea
 					break;
 				case NCardLibrary cardLibrary:
 					ApplyCardLibrary(cardLibrary);
+					break;
+				case NCardRewardSelectionScreen:
+				case NChooseACardSelectionScreen:
+					if (node is Control selScreen && _cardSelectionLayouts.TryGetValue(node.GetInstanceId(), out CardSelectionLayoutInfo info))
+					{
+						ApplyCardSelectionScreen(selScreen, info.CardRow, info.BottomContainer, info.CardCount, info.CardSpacing);
+					}
 					break;
 			}
 		}
@@ -694,6 +837,39 @@ internal static class PortSafeArea
 		ctrl.OffsetRight = b.Right + dx;
 		ctrl.OffsetTop = b.Top + dy;
 		ctrl.OffsetBottom = b.Bottom + dy;
+	}
+
+	private static void ApplyShiftIfChanged(Control ctrl, float dx, float dy)
+	{
+		ControlBase b = GetOrRecordBase(ctrl);
+		if (Mathf.Abs(ctrl.OffsetLeft - (b.Left + dx)) <= 0.5f
+			&& Mathf.Abs(ctrl.OffsetTop - (b.Top + dy)) <= 0.5f)
+		{
+			return;
+		}
+		ctrl.OffsetLeft = b.Left + dx;
+		ctrl.OffsetRight = b.Right + dx;
+		ctrl.OffsetTop = b.Top + dy;
+		ctrl.OffsetBottom = b.Bottom + dy;
+	}
+
+	private static float ComputeCardSelectionBottomShiftY()
+	{
+		return Mathf.Clamp(90f - BottomInset, 0f, CardSelectionBottomMaxShiftY);
+	}
+
+	private static bool IsInsideCardSelectionScreen(Node? node)
+	{
+		Node? cur = node?.GetParent();
+		for (int depth = 0; depth < 4 && cur != null; depth++)
+		{
+			if (cur is NCardRewardSelectionScreen || cur is NChooseACardSelectionScreen)
+			{
+				return true;
+			}
+			cur = cur.GetParent();
+		}
+		return false;
 	}
 
 	private static Rect2I SafeAreaPixels()
