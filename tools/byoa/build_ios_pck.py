@@ -76,6 +76,17 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional persistent working directory (enables resume if recook is interrupted)",
     )
     parser.add_argument("--override-cfg", default="", help="Optional override.cfg to embed at PCK root")
+    parser.add_argument(
+        "--astc-format",
+        choices=("8x8", "hybrid", "4x4"),
+        default="8x8",
+        help="ASTC compression mode: 8x8 (default, forces all ASTC to 8x8), hybrid (>=512px uses 8x8), or 4x4",
+    )
+    parser.add_argument(
+        "--english-only-fonts",
+        action="store_true",
+        help="Drop non-English localized .fontdata files and remap their .import files to English fallback fonts",
+    )
     parser.add_argument("--skip-pckcheck", action="store_true", help="Skip final Godot pckcheck.gd validation")
     parser.add_argument("--keep-work", action="store_true", help="Do not delete temporary working directory")
     args = parser.parse_args(argv)
@@ -103,6 +114,7 @@ def main(argv: list[str] | None = None) -> int:
 
     env = os.environ.copy()
     env["STS2_WORKSPACE"] = str(work_root)
+    env["STS2_ASTC_FORMAT"] = args.astc_format
 
     try:
         if not (src_tree / ".godot" / "imported").is_dir():
@@ -151,6 +163,8 @@ def main(argv: list[str] | None = None) -> int:
         ]
         if args.override_cfg:
             pack_cmd.extend(["--override-cfg", str(pathlib.Path(args.override_cfg).expanduser().resolve())])
+        if args.english_only_fonts:
+            pack_cmd.append("--english-only-fonts")
         run_step("5/6 Packing iOS sts2.pck (GDPC v2)", pack_cmd)
 
         if not args.skip_pckcheck:

@@ -29,12 +29,13 @@ public static class PortShaderWarmup
 	private const string StatsFileName = "port_warmup_stats_v2.txt";
 	private const string CanvasMatrixKey = "__port_canvas_blend_matrix_v1__";
 
-	private const int InitialDelayFrames = 90;
-	private const int BatchScenes = 2;
-	private const int CanvasMatrixChunkNodes = 4;
+	private const int InitialDelayFrames = 45;
+	private const int BatchScenes = 6;
+	private const int BatchVisualNodeCap = 64;
+	private const int CanvasMatrixChunkNodes = 12;
 	private const long ProgressFlushIntervalMs = 5_000;
-	private const int ProgressFlushEveryItems = 25;
-	private const long VerySlowFrameMs = 120;
+	private const int ProgressFlushEveryItems = 40;
+	private const long VerySlowFrameMs = 250;
 	private const long CompletionBannerMs = 1_500;
 	private const int MaxSceneRecursionDepth = 4;
 	private const int MaxVisualNodesPerScene = 48;
@@ -413,7 +414,8 @@ public static class PortShaderWarmup
 					// Fill up to BatchScenes visual items per render step; non-visual scenes are marked
 					// immediately without burning a render frame.
 					int scannedThisTurn = 0;
-					while (idx < pending.Count && batchRenderedPaths.Count < BatchScenes && scannedThisTurn < 8)
+					int batchVisualNodes = 0;
+					while (idx < pending.Count && batchRenderedPaths.Count < BatchScenes && scannedThisTurn < 24 && (batchRenderedPaths.Count == 0 || batchVisualNodes < BatchVisualNodeCap))
 					{
 						if (ShouldStopBackground())
 						{
@@ -459,6 +461,7 @@ public static class PortShaderWarmup
 							if (itemNode != null)
 							{
 								batchContainer.AddChild(itemNode);
+								batchVisualNodes += Math.Max(1, itemNode.GetChildCount());
 								batchRenderedPaths.Add(target);
 								batchHasGpuParticles |= itemHasGpuParticles;
 								_scenesRenderedCount++;

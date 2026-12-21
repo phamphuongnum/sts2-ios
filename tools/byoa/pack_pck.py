@@ -45,6 +45,15 @@ IMPORT_PATH_KEY_RE = re.compile(
     re.MULTILINE,
 )
 
+FMOD_IOS_LIB_RE = re.compile(
+    r'^(\s*ios\.(debug|release)\s*=\s*)"res://addons/fmod/libs/ios/libGodotFmod\.ios\.template_(debug|release)\.xcframework"',
+    re.MULTILINE,
+)
+
+NON_ENGLISH_FONT_LOCALES = frozenset({"jpn", "kor", "rus", "tha", "zhs", "zht"})
+FONT_IMPORT_EXTS = (".otf.import", ".ttf.import", ".ttc.import")
+FONTDATA_REF_RE = re.compile(r'"res://(\.godot/imported/[^"]+\.fontdata)"')
+
 
 @dataclass
 class PackSource:
@@ -120,10 +129,77 @@ def rewrite_import_text(text: str, tex_paths: set[str]) -> tuple[str, bool]:
     return updated, changed
 
 
+def rewrite_fmod_gdextension(text: str) -> tuple[str, bool]:
+    """Point iOS FMOD GDExtension paths to the bundled .framework layout."""
+    changed = False
+
+    def replace_ios_lib(match: re.Match[str]) -> str:
+        nonlocal changed
+        prefix, _cfg, tmpl = match.groups()
+        changed = True
+        return f'{prefix}"res://addons/fmod/libs/ios/fmod.ios.template_{tmpl}.framework"'
+
+    updated = FMOD_IOS_LIB_RE.sub(replace_ios_lib, text)
+    return updated, changed
+
+
+def find_english_font_fallbacks(src_root: pathlib.Path) -> tuple[str | None, str | None, set[str]]:
+    """Find regular/bold English fallback .fontdata paths and all root English .fontdata paths."""
+    fonts_dir = src_root / "fonts"
+    english_fontdata: set[str] = set()
+    regular_fallback: str | None = None
+    bold_fallback: str | None = None
+
+    if not fonts_dir.is_dir():
+        return None, None, english_fontdata
+
+    for path in sorted(fonts_dir.iterdir()):
+        if not path.is_file():
+            continue
+        name_lower = path.name.lower()
+        if not name_lower.endswith(FONT_IMPORT_EXTS):
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        refs = FONTDATA_REF_RE.findall(text)
+        english_fontdata.update(refs)
+        if not refs:
+            continue
+        if name_lower == "kreon_regular.ttf.import":
+            regular_fallback = refs[0]
+        elif name_lower == "kreon_bold.ttf.import":
+            bold_fallback = refs[0]
+        elif regular_fallback is None:
+            regular_fallback = refs[0]
+
+    if bold_fallback is None:
+        bold_fallback = regular_fallback
+    return regular_fallback, bold_fallback, english_fontdata
+
+
+def rewrite_font_import_text(text: str, fallback_rel: str) -> tuple[str, bool]:
+    """Rewrite .fontdata path/dest_files references inside a localized font .import file."""
+    changed = False
+    target = f'"res://{fallback_rel}"'
+
+    def replace_ref(match: re.Match[str]) -> str:
+        nonlocal changed
+        if match.group(1) == fallback_rel:
+            return match.group(0)
+        changed = True
+        return target
+
+    updated = FONTDATA_REF_RE.sub(replace_ref, text)
+    return updated, changed
+
+
 def collect_sources(
     src_dir: pathlib.Path,
     tex_dir: pathlib.Path | None,
     override_cfg: pathlib.Path | None = None,
+    english_only_fonts: bool = False,
 ) -> tuple[list[PackSource], dict[str, int]]:
     """Build deterministic sorted list of entries to write into the PCK."""
     src_root = src_dir.resolve()
@@ -139,9 +215,46 @@ def collect_sources(
                 tex_map[rel] = path
     tex_paths = set(tex_map.keys())
 
+    regular_font_fallback: str | None = None
+    bold_font_fallback: str | None = None
+    dropped_fontdata_paths: set[str] = set()
+    localized_font_imports: dict[str, str] = {}
+
+    if english_only_fonts:
+        regular_font_fallback, bold_font_fallback, english_fontdata = find_english_font_fallbacks(src_root)
+        if regular_font_fallback is not None:
+            fonts_dir = src_root / "fonts"
+            for locale in sorted(NON_ENGLISH_FONT_LOCALES):
+                loc_dir = fonts_dir / locale
+                if not loc_dir.is_dir():
+                    continue
+                for path in sorted(loc_dir.rglob("*")):
+                    if not path.is_file():
+                        continue
+                    name_lower = path.name.lower()
+                    if not name_lower.endswith(FONT_IMPORT_EXTS):
+                        continue
+                    rel = path.relative_to(src_root).as_posix()
+                    try:
+                        text = path.read_text(encoding="utf-8")
+                    except UnicodeDecodeError:
+                        continue
+                    for fontdata_rel in FONTDATA_REF_RE.findall(text):
+                        if fontdata_rel not in english_fontdata:
+                            dropped_fontdata_paths.add(fontdata_rel)
+                    fallback = (
+                        bold_font_fallback
+                        if ("bold" in name_lower and bold_font_fallback is not None)
+                        else regular_font_fallback
+                    )
+                    localized_font_imports[rel] = fallback
+
     entries_by_path: dict[str, PackSource] = {}
     dropped_desktop_tex = 0
     rewritten_imports = 0
+    patched_fmod_gdextension = 0
+    dropped_fontdata = 0
+    rewritten_font_imports = 0
 
     for path in sorted(src_root.rglob("*")):
         if not path.is_file():
@@ -153,7 +266,37 @@ def collect_sources(
             dropped_desktop_tex += 1
             continue
 
-        if rel.endswith(".import") and tex_paths:
+        if rel in dropped_fontdata_paths:
+            dropped_fontdata += 1
+            continue
+
+        if rel == "addons/fmod/fmod.gdextension":
+            raw = path.read_bytes()
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                entries_by_path[rel] = PackSource(rel_path=rel, disk_path=path)
+            else:
+                updated, changed = rewrite_fmod_gdextension(text)
+                if changed:
+                    patched_fmod_gdextension += 1
+                    entries_by_path[rel] = PackSource(rel_path=rel, memory_bytes=updated.encode("utf-8"))
+                else:
+                    entries_by_path[rel] = PackSource(rel_path=rel, disk_path=path)
+        elif rel in localized_font_imports:
+            raw = path.read_bytes()
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                entries_by_path[rel] = PackSource(rel_path=rel, disk_path=path)
+            else:
+                updated, changed = rewrite_font_import_text(text, localized_font_imports[rel])
+                if changed:
+                    rewritten_font_imports += 1
+                    entries_by_path[rel] = PackSource(rel_path=rel, memory_bytes=updated.encode("utf-8"))
+                else:
+                    entries_by_path[rel] = PackSource(rel_path=rel, disk_path=path)
+        elif rel.endswith(".import") and tex_paths:
             raw = path.read_bytes()
             try:
                 text = raw.decode("utf-8")
@@ -184,6 +327,9 @@ def collect_sources(
         "recooked_textures": len(tex_map),
         "dropped_desktop_textures": dropped_desktop_tex,
         "rewritten_imports": rewritten_imports,
+        "patched_fmod_gdextension": patched_fmod_gdextension,
+        "dropped_fontdata": dropped_fontdata,
+        "rewritten_font_imports": rewritten_font_imports,
     }
     return ordered, stats
 
@@ -193,9 +339,15 @@ def pack_pck(
     tex_dir: pathlib.Path | None,
     out_path: pathlib.Path,
     override_cfg: pathlib.Path | None = None,
+    english_only_fonts: bool = False,
 ) -> dict[str, int]:
     """Pack src_dir + tex_dir into a GDPC v2 archive at out_path (atomic via .tmp rename)."""
-    sources, stats = collect_sources(src_dir, tex_dir, override_cfg=override_cfg)
+    sources, stats = collect_sources(
+        src_dir,
+        tex_dir,
+        override_cfg=override_cfg,
+        english_only_fonts=english_only_fonts,
+    )
 
     # Precompute padded paths, sizes, MD5 digests, and relative offsets.
     prepared: list[tuple[PackSource, bytes, int, int, bytes]] = []
@@ -281,15 +433,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tex", default="", help="Recooked mobile texture tree (.astc.ctex / .etc2.ctex)")
     parser.add_argument("--out", required=True, help="Output .pck file path (e.g. sts2.pck)")
     parser.add_argument("--override-cfg", default="", help="Optional override.cfg to embed at PCK root")
+    parser.add_argument(
+        "--english-only-fonts",
+        action="store_true",
+        help="Drop non-English localized .fontdata files and remap their .import files to English fallback fonts",
+    )
     args = parser.parse_args(argv)
 
     tex_dir = pathlib.Path(args.tex) if args.tex else None
     override_cfg = pathlib.Path(args.override_cfg) if args.override_cfg else None
-    stats = pack_pck(pathlib.Path(args.src), tex_dir, pathlib.Path(args.out), override_cfg=override_cfg)
+    stats = pack_pck(
+        pathlib.Path(args.src),
+        tex_dir,
+        pathlib.Path(args.out),
+        override_cfg=override_cfg,
+        english_only_fonts=args.english_only_fonts,
+    )
     print(
         f"pack_pck: files={stats['total_files']} recooked_tex={stats['recooked_textures']} "
         f"dropped_desktop_tex={stats['dropped_desktop_textures']} "
         f"rewritten_imports={stats['rewritten_imports']} "
+        f"patched_fmod={stats['patched_fmod_gdextension']} "
+        f"dropped_fontdata={stats['dropped_fontdata']} "
+        f"rewritten_font_imports={stats['rewritten_font_imports']} "
         f"output_bytes={stats['output_bytes']:,} -> {args.out}"
     )
     return 0

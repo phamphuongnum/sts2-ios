@@ -194,8 +194,85 @@ def test_path_traversal_rejected() -> None:
         raise AssertionError(f"Expected ValueError for unsafe path {bad!r}")
 
 
+def test_fmod_and_english_only_fonts() -> None:
+    with tempfile.TemporaryDirectory(prefix="sts2_pck_fmod_fonts_") as tmpdir:
+        tmp = pathlib.Path(tmpdir)
+        src = tmp / "src"
+
+        fmod_ext = (
+            "[configuration]\n"
+            'entry_symbol = "fmod_library_init"\n'
+            "[libraries]\n"
+            'ios.debug  = "res://addons/fmod/libs/ios/libGodotFmod.ios.template_debug.xcframework"\n'
+            'ios.release  = "res://addons/fmod/libs/ios/libGodotFmod.ios.template_release.xcframework"\n'
+        ).encode("utf-8")
+        en_reg = b"FONTDATA_EN_REG"
+        en_bold = b"FONTDATA_EN_BOLD"
+        jpn_reg = b"FONTDATA_JPN_REG"
+        zhs_bold = b"FONTDATA_ZHS_BOLD"
+
+        en_reg_imp = (
+            '[remap]\nimporter="font_data_dynamic"\n'
+            'path="res://.godot/imported/kreon_regular.ttf-111.fontdata"\n'
+            '[deps]\ndest_files=["res://.godot/imported/kreon_regular.ttf-111.fontdata"]\n'
+        ).encode("utf-8")
+        en_bold_imp = (
+            '[remap]\nimporter="font_data_dynamic"\n'
+            'path="res://.godot/imported/kreon_bold.ttf-222.fontdata"\n'
+            '[deps]\ndest_files=["res://.godot/imported/kreon_bold.ttf-222.fontdata"]\n'
+        ).encode("utf-8")
+        jpn_imp = (
+            '[remap]\nimporter="font_data_dynamic"\n'
+            'path="res://.godot/imported/jpn_reg.otf-333.fontdata"\n'
+            '[deps]\ndest_files=["res://.godot/imported/jpn_reg.otf-333.fontdata"]\n'
+        ).encode("utf-8")
+        zhs_bold_imp = (
+            '[remap]\nimporter="font_data_dynamic"\n'
+            'path="res://.godot/imported/zhs_bold.otf-444.fontdata"\n'
+            '[deps]\ndest_files=["res://.godot/imported/zhs_bold.otf-444.fontdata"]\n'
+        ).encode("utf-8")
+
+        write_file(src, "addons/fmod/fmod.gdextension", fmod_ext)
+        write_file(src, ".godot/imported/kreon_regular.ttf-111.fontdata", en_reg)
+        write_file(src, ".godot/imported/kreon_bold.ttf-222.fontdata", en_bold)
+        write_file(src, ".godot/imported/jpn_reg.otf-333.fontdata", jpn_reg)
+        write_file(src, ".godot/imported/zhs_bold.otf-444.fontdata", zhs_bold)
+        write_file(src, "fonts/kreon_regular.ttf.import", en_reg_imp)
+        write_file(src, "fonts/kreon_bold.ttf.import", en_bold_imp)
+        write_file(src, "fonts/jpn/jpn_reg.otf.import", jpn_imp)
+        write_file(src, "fonts/zhs/zhs_bold.otf.import", zhs_bold_imp)
+
+        out_pck = tmp / "out.pck"
+        stats = pack_pck.pack_pck(src, None, out_pck, english_only_fonts=True)
+        assert stats["patched_fmod_gdextension"] == 1
+        assert stats["dropped_fontdata"] == 2
+        assert stats["rewritten_font_imports"] == 2
+
+        unpacked = tmp / "unpacked"
+        unpack_pck.unpack_pck(out_pck, unpacked, verify_md5=True)
+
+        patched_ext = (unpacked / "addons/fmod/fmod.gdextension").read_text(encoding="utf-8")
+        assert "libGodotFmod.ios.template_" not in patched_ext
+        assert 'ios.debug  = "res://addons/fmod/libs/ios/fmod.ios.template_debug.framework"' in patched_ext
+        assert 'ios.release  = "res://addons/fmod/libs/ios/fmod.ios.template_release.framework"' in patched_ext
+
+        assert (unpacked / ".godot/imported/kreon_regular.ttf-111.fontdata").read_bytes() == en_reg
+        assert (unpacked / ".godot/imported/kreon_bold.ttf-222.fontdata").read_bytes() == en_bold
+        assert not (unpacked / ".godot/imported/jpn_reg.otf-333.fontdata").exists()
+        assert not (unpacked / ".godot/imported/zhs_bold.otf-444.fontdata").exists()
+
+        new_jpn = (unpacked / "fonts/jpn/jpn_reg.otf.import").read_text(encoding="utf-8")
+        assert 'path="res://.godot/imported/kreon_regular.ttf-111.fontdata"' in new_jpn
+        assert 'dest_files=["res://.godot/imported/kreon_regular.ttf-111.fontdata"]' in new_jpn
+
+        new_zhs = (unpacked / "fonts/zhs/zhs_bold.otf.import").read_text(encoding="utf-8")
+        assert 'path="res://.godot/imported/kreon_bold.ttf-222.fontdata"' in new_zhs
+        assert 'dest_files=["res://.godot/imported/kreon_bold.ttf-222.fontdata"]' in new_zhs
+
+
 def main() -> int:
     test_v2_roundtrip_and_import_rewrite()
+    test_fmod_and_english_only_fonts()
     test_v3_unpack()
     test_path_traversal_rejected()
     print("test_pck_roundtrip: ALL TESTS PASSED")

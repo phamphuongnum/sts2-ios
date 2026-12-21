@@ -48,18 +48,23 @@ func _init() -> void:
 		print("PLAN FAIL ", plan_path, " (run make_plan.py first)")
 		quit(1)
 		return
-	print("plan items: ", plan.size(), " workspace=", root)
+	var astc_mode := OS.get_environment("STS2_ASTC_FORMAT").strip_edges().to_lower()
+	if astc_mode == "":
+		astc_mode = "8x8"
+	print("plan items: ", plan.size(), " workspace=", root, " astc_mode=", astc_mode)
 
 	var done := 0
 	var failed := 0
 	var astc_n := 0
+	var astc4_n := 0
+	var astc8_n := 0
 	var etc2_n := 0
 	DirAccess.make_dir_recursive_absolute(dst_dir)
 
 	for item in plan:
 		var src_path: String = src_dir + item["src"]
 		var dst_path: String = dst_dir + item["dst"]
-		if FileAccess.file_exists(dst_path):
+		if item["mode"] != "astc" and FileAccess.file_exists(dst_path):
 			done += 1
 			continue
 		var f := FileAccess.open(src_path, FileAccess.READ)
@@ -77,6 +82,26 @@ func _init() -> void:
 		var h := head.decode_u16(42)
 		var mips := head.decode_u32(44)
 		var fmt := head.decode_u32(48)
+
+		var use_8x8 := false
+		if item["mode"] == "astc":
+			if astc_mode == "8x8":
+				use_8x8 = true
+			elif astc_mode == "4x4":
+				use_8x8 = false
+			else:
+				use_8x8 = (w >= 512 or h >= 512)
+			var expected_fmt := Image.FORMAT_ASTC_8x8 if use_8x8 else Image.FORMAT_ASTC_4x4
+			if FileAccess.file_exists(dst_path):
+				var existing := FileAccess.open(dst_path, FileAccess.READ)
+				if existing != null:
+					var ex_head := existing.get_buffer(52)
+					existing.close()
+					if ex_head.size() >= 52 and ex_head.decode_u32(48) == expected_fmt:
+						f.close()
+						done += 1
+						continue
+
 		var payload := f.get_buffer(size - 52)
 		f.close()
 
@@ -91,20 +116,29 @@ func _init() -> void:
 				failed += 1
 				continue
 
-		var out := img.duplicate()
-		var mode := Image.COMPRESS_ASTC if item["mode"] == "astc" else Image.COMPRESS_ETC2
-		if out.compress(mode) != OK:
+		var out: Image = img.duplicate() as Image
+		var comp_err := OK
+		if item["mode"] == "astc":
+			var astc_fmt := Image.ASTC_FORMAT_8x8 if use_8x8 else Image.ASTC_FORMAT_4x4
+			comp_err = out.compress(Image.COMPRESS_ASTC, Image.COMPRESS_SOURCE_GENERIC, astc_fmt)
+		else:
+			comp_err = out.compress(Image.COMPRESS_ETC2)
+		if comp_err != OK:
 			print("COMPRESS FAIL ", src_path)
 			failed += 1
 			continue
 		if item["mode"] == "astc":
 			astc_n += 1
+			if use_8x8:
+				astc8_n += 1
+			else:
+				astc4_n += 1
 		else:
 			etc2_n += 1
 
 		# Rebuild the container: same 36-byte header, same mipmap count, only the
 		# format field and the payload change.
-		var body := out.get_data()
+		var body: PackedByteArray = out.get_data()
 		var outf := FileAccess.open(dst_path, FileAccess.WRITE)
 		if outf == null:
 			print("WRITE FAIL ", dst_path)
@@ -130,5 +164,5 @@ func _init() -> void:
 		if done % 100 == 0:
 			print("  progress ", done, "/", plan.size())
 
-	print("done=", done, " failed=", failed, " astc=", astc_n, " etc2=", etc2_n)
+	print("done=", done, " failed=", failed, " astc=", astc_n, " (4x4=", astc4_n, " 8x8=", astc8_n, ") etc2=", etc2_n)
 	quit(0 if failed == 0 else 2)

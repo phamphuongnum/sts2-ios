@@ -35,7 +35,10 @@ func _init() -> void:
 		print("VERIFY PLAN FAIL ", plan_path, " (run make_plan.py --verify-out)")
 		quit(1)
 		return
-	print("verify items: ", plan.size(), " workspace=", root)
+	var astc_mode := OS.get_environment("STS2_ASTC_FORMAT").strip_edges().to_lower()
+	if astc_mode == "":
+		astc_mode = "8x8"
+	print("verify items: ", plan.size(), " workspace=", root, " astc_mode=", astc_mode)
 
 	var ok := 0
 	var bad := 0
@@ -70,10 +73,17 @@ func _init() -> void:
 			bad += 1
 			continue
 
-		# ASTC 4x4 is format 35; ETC2 is 31 (RGBA8) or 30 (RGB8).
+		# ASTC 4x4 is format 35, ASTC 8x8 is format 37; ETC2 is 31 (RGBA8) or 30 (RGB8).
 		if item["mode"] == "astc":
-			if fmt != 35:
-				print("BAD astc fmt ", fmt, " ", p)
+			var valid_astc := false
+			if astc_mode == "8x8":
+				valid_astc = (fmt == Image.FORMAT_ASTC_8x8)
+			elif astc_mode == "4x4":
+				valid_astc = (fmt == Image.FORMAT_ASTC_4x4)
+			else:
+				valid_astc = (fmt == Image.FORMAT_ASTC_4x4 or fmt == Image.FORMAT_ASTC_8x8)
+			if not valid_astc:
+				print("BAD astc fmt ", fmt, " (mode=", astc_mode, ") ", p)
 				bad += 1
 				continue
 		else:
