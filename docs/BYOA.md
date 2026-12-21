@@ -28,6 +28,8 @@ python3 tools/byoa/build_ios_pck.py \
 
 ### Useful Options
 
+- `--astc-format {8x8,hybrid,4x4}`: ASTC compression mode for `recook.gd` and `verify.gd` (default: `8x8`, which forces all ASTC textures to 8×8 to keep `sts2.pck` compact and reduce VRAM pressure on iOS; use `hybrid` for 4×4 `< 512 px` / 8×8 `≥ 512 px`, or `4x4` for maximum sharpness).
+- `--english-only-fonts`: Drop non-English localized `.fontdata` payloads (`jpn`, `kor`, `rus`, `tha`, `zhs`, `zht`) and rewrite their `.import` files to point at English fallback fonts (`kreon_regular` / `kreon_bold`), saving ~350+ MiB.
 - `--work /path/to/workdir`: Use a persistent workspace directory instead of a temporary folder. If texture recooking (~3 minutes for ~1,573 textures) is interrupted, re-running with the same `--work` automatically skips textures already recooked.
 - `--override-cfg /path/to/override.cfg`: Embed an optional `override.cfg` at the root of `sts2.pck`.
 - `--skip-pckcheck`: Skip the final Godot `pckcheck.gd` validation pass (not recommended unless debugging).
@@ -43,7 +45,7 @@ python3 tools/byoa/build_ios_pck.py \
 2. **`tools/texdump/make_plan.py`** — Scans `<work>/pck113/.godot/imported/` and lists every `.bptc.ctex` (→ `.astc.ctex`) and `.s3tc.ctex` (→ `.etc2.ctex`) texture variant.
 3. **`tools/texdump/recook.gd` (Godot headless)** — Decompresses each desktop `.ctex` and recompresses it to ASTC 4×4 (format 35) or ETC2 (format 30/31) under `<work>/pck113_tex/.godot/imported/`.
 4. **`tools/texdump/verify.gd` (Godot headless)** — Spot-checks a sample of recooked ASTC and ETC2 files to confirm valid `GST2` headers and mobile formats.
-5. **`tools/byoa/pack_pck.py`** — Rewrites `.import` remap paths (`path=`, `path.bptc=`, `path.s3tc=`, `dest_files=`) to point at the recooked `.astc.ctex`/`.etc2.ctex` files, drops the superseded desktop `.bptc.ctex`/`.s3tc.ctex` payloads, and packs a 16-byte-aligned `GDPC` v2 `sts2.pck` with MD5 digests.
+5. **`tools/byoa/pack_pck.py`** — Rewrites `.import` remap paths (`path=`, `path.bptc=`, `path.s3tc=`, `dest_files=`) to point at the recooked `.astc.ctex`/`.etc2.ctex` files, drops the superseded desktop `.bptc.ctex`/`.s3tc.ctex` payloads, patches `addons/fmod/fmod.gdextension` (`libGodotFmod.ios.template_*.xcframework` → `fmod.ios.template_*.framework`) so iOS FMOD audio loads correctly, optionally strips non-English `.fontdata` with `--english-only-fonts`, and packs a 16-byte-aligned `GDPC` v2 `sts2.pck` with MD5 digests.
 6. **`tools/texdump/pckcheck.gd` (Godot headless)** — Mounts the freshly built `sts2.pck` and loads every `.ctex` referenced by `.import` files to guarantee zero missing/corrupt textures.
 
 ---

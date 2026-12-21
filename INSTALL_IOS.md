@@ -5,31 +5,31 @@
 | Item | Value |
 |---|---|
 | File | `sts2-unsigned.ipa` |
-| Size | 1,281,266,716 bytes (~1222 MiB) |
-| SHA256 | `b800603333002ee811f990b4c100beef57572a715fbfab892265132ef6c4329c` |
-| MD5 | `f4c0143da5a80df923aecdc877a5e6d5` |
+| Size | 145,452,229 bytes (~139 MiB) |
+| SHA256 | `1c63ad699ddc6f76a40168cca5cdd898ba1afffba0b719a3d3f310c01e325e5b` |
+| MD5 | `6d0da42ce681121c89eafd5a01d475e4` |
 | Bundle ID | `com.example.sts2` |
 | Min iOS | iOS 14.0+ (arm64 devices only, no simulator) |
 | Signing | **Unsigned** — must be signed before installing |
 | Game Version | 0.111.1 |
-| Source commit | `532f6ea1e0c6d50792cf41bd8efbf384e79a69d2` |
-| Build | GitHub Actions run `49597420118` (macos-15-intel) |
+| Source commit | `ab4bbac436a3cb8a6d5a181ad21da35cc54225ef` |
+| Build | GitHub Actions run `50199930598` (macos-15-intel) |
 | Download | https://github.com/phamphuongnum/sts2-ios/releases/download/ios-dev/sts2-unsigned.ipa |
 
-> Values above are automatically synced and verified by `tools/refresh_release_notes.py --verify` on every CI build.
+> Values above are synced with the latest verified rolling `ios-dev` artifact snapshot and tested by `tools/refresh_release_notes.py --verify` in CI. For exact live hashes of subsequent CI builds, check the `ios-dev` release page.
 
 ## Bundle Structure
 
 ```
-Payload/sts2.app/sts2                                    61,473,048   Main binary (Godot 4.5.1 Mono)
-Payload/sts2.app/Frameworks/sts2.dylib                  215,575,336   NativeAOT game logic
+Payload/sts2.app/sts2                                    61,547,544   Main binary (Godot 4.5.1 Mono)
+Payload/sts2.app/Frameworks/sts2.dylib                  77,885,584   NativeAOT game logic
 Payload/sts2.app/Frameworks/libspine_godot.ios.template_release.framework/
-  libspine_godot.ios.template_release                     1,273,248   Spine 4.2 GDExtension
+  libspine_godot.ios.template_release                   1,275,288   Spine 4.2 GDExtension
 Payload/sts2.app/Frameworks/fmod.ios.template_release.framework/
   fmod.ios.template_release                               4,287,144   FMOD GDExtension
-Payload/sts2.app/sts2.pck                               1,482,432,656   Game resources
-Payload/sts2.app/release_info.json                              173   Build metadata
-Payload/sts2.app/Info.plist                                   1,646   App manifest
+Payload/sts2.app/sts2.pck                                external (BYOA — Documents/sts2.pck)   Game resources
+Payload/sts2.app/release_info.json                              167   Build metadata
+Payload/sts2.app/Info.plist                                   1,707   App manifest
 ```
 
 ## Installation & Signing
