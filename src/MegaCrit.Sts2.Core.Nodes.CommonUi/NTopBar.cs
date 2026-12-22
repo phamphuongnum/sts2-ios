@@ -345,6 +345,7 @@ public class NTopBar : Control
 		_player.RelicRemoved += OnRelicsUpdated;
 		_player.MaxPotionCountChanged += MaxPotionsChanged;
 		Callable.From(UpdateNavigation).CallDeferred();
+		Bs2HudWidgets.OnTopBarInitialize(this, runState); // [PORT]
 	}
 
 	public override void _EnterTree()
@@ -354,6 +355,7 @@ public class NTopBar : Control
 
 	public override void _ExitTree()
 	{
+		Bs2HudWidgets.OnTopBarExitTree(); // [PORT]
 		ActiveScreenContext.Instance.Updated -= UpdateNavigation;
 	}
 

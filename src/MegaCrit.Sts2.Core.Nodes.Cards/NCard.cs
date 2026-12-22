@@ -712,10 +712,12 @@ public class NCard : Control, IPoolable
 	{
 		_cts = new CancellationTokenSource();
 		SubscribeToModel(Model);
+		Bs2HandBadge.OnEnterTree(this); // [PORT]
 	}
 
 	public override void _ExitTree()
 	{
+		Bs2HandBadge.OnExitTree(this); // [PORT]
 		_cts.Cancel();
 		RandomizeCostTween?.Kill();
 		RandomizeCostTween = null;
@@ -900,6 +902,7 @@ public class NCard : Control, IPoolable
 		default:
 			throw new InvalidOperationException();
 		}
+		Bs2HandBadge.UpdateBadge(this); // [PORT]
 	}
 
 	public void ShowUpgradePreview()

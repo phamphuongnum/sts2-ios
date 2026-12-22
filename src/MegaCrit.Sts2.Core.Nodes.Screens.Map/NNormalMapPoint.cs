@@ -332,6 +332,7 @@ public class NNormalMapPoint : NMapPoint
 		RefreshMarkedIconVisibility();
 		RefreshColorInstantly();
 		Disable();
+		Bs2HudWidgets.AttachShopRemovePriceTooltip(this); // [PORT]
 	}
 
 	public override void _EnterTree()

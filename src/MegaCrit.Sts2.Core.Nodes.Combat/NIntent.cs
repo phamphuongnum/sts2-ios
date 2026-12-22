@@ -265,6 +265,7 @@ public class NIntent : Control
 			text = ((!(intent is StatusIntent)) ? string.Empty : (_intent.GetIntentLabel(_targets, _owner).GetFormattedText() ?? ""));
 		}
 		valueLabel.Text = text;
+		MegaCrit.Sts2.Core.Helpers.Bs2DamageTracker.ApplyMultiHitTotal(_intent, _owner, _targets, _valueLabel); // [PORT]
 	}
 
 	public override void _Process(double delta)
@@ -280,6 +281,7 @@ public class NIntent : Control
 			}
 			_timeAccumulator += (float)delta;
 		}
+		MegaCrit.Sts2.Core.Helpers.Bs2DamageTracker.RecalculateThrottled(); // [PORT]
 	}
 
 	public static NIntent Create(float startTime)

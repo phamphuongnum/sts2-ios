@@ -465,6 +465,7 @@ public class CombatManager
 			AddCreature(creature);
 		}
 		CombatSetUp?.Invoke(state);
+		Bs2Bootstrap.OnCombatStart(); // [PORT]
 	}
 
 	public void AfterCombatRoomLoaded()
@@ -945,6 +946,7 @@ public class CombatManager
 			turnState.PlayersReadyToEndTurn.Add(player);
 		}
 		PlayerEndedTurn?.Invoke(player, canBackOut);
+		Bs2DamageTracker.Recalculate(); // [PORT]
 		if (AllPlayersReadyToEndTurn(turnState))
 		{
 			Log.Debug("All players ready to end turn");
@@ -1183,6 +1185,7 @@ public class CombatManager
 	/// <param name="graceful">Usually true. Only pass false if we're exiting the game completely.</param>
 	public void Reset(bool graceful)
 	{
+		Bs2Bootstrap.OnCombatEnd(); // [PORT]
 		CombatTurnState turnState = _turnState;
 		if (graceful && turnState != null)
 		{
@@ -1261,6 +1264,7 @@ public class CombatManager
 	/// </summary>
 	public void LoseCombat()
 	{
+		Bs2Bootstrap.OnCombatEnd(); // [PORT]
 		CombatTurnState turnState = _turnState;
 		if (turnState != null && !(turnState.PendingLoss != null))
 		{
@@ -1296,6 +1300,7 @@ public class CombatManager
 
 	private async Task EndCombatInternal(CombatTurnState turnState)
 	{
+		Bs2Bootstrap.OnCombatEnd(); // [PORT]
 		CombatState combatState = turnState.State;
 		Player localPlayer = LocalContext.GetMe(combatState);
 		int turnsTaken = localPlayer.PlayerCombatState.TurnNumber;

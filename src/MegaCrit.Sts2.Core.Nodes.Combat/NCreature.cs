@@ -664,6 +664,7 @@ public class NCreature : Control
 	{
 		await UpdateIntent(Entity.CombatState.Players.Select((Player p) => p.Creature));
 		await RevealIntents();
+		Bs2DamageTracker.Recalculate(); // [PORT]
 	}
 
 	/// <summary>

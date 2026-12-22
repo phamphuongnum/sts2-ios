@@ -960,6 +960,7 @@ public class NPlayerHand : Control
 
 	public async Task<IEnumerable<CardModel>> SelectCards(CardSelectorPrefs prefs, Func<CardModel, bool>? filter, AbstractModel? source, Mode mode = Mode.SimpleSelect)
 	{
+		Bs2GameplayQoL.OnSelectCardsOpened(); // [PORT]
 		CancelAllCardPlay();
 		_selectModeBackstop.Visible = true;
 		_selectModeBackstop.MouseFilter = MouseFilterEnum.Stop;
@@ -1174,6 +1175,7 @@ public class NPlayerHand : Control
 
 	private void SelectCardInSimpleMode(NHandCardHolder holder)
 	{
+		if (Bs2GameplayQoL.ShouldBlockBleedSelect()) { return; } // [PORT]
 		if (_selectedCards.Count >= _prefs.MaxSelect)
 		{
 			_selectedHandCardContainer.DeselectCard(_selectedCards.Last());
@@ -1182,6 +1184,7 @@ public class NPlayerHand : Control
 		_selectedHandCardContainer.Add(holder);
 		RemoveCardHolder(holder);
 		RefreshSelectModeConfirmButton();
+		Bs2GameplayQoL.TryAutoConfirmSimpleSelect(_prefs, _selectedCards, () => OnSelectModeConfirmButtonPressed(null)); // [PORT]
 	}
 
 	private void SelectCardInUpgradeMode(NHandCardHolder holder)

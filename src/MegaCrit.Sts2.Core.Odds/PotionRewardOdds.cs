@@ -65,9 +65,11 @@ public class PotionRewardOdds : AbstractOdds
 		if (num4 < num3)
 		{
 			CurrentValue -= 0.1f;
+			MegaCrit.Sts2.Core.Helpers.Bs2HudWidgets.OnPotionRoll(this); // [PORT]
 			return true;
 		}
 		CurrentValue += 0.1f;
+		MegaCrit.Sts2.Core.Helpers.Bs2HudWidgets.OnPotionRoll(this); // [PORT]
 		return false;
 	}
 }

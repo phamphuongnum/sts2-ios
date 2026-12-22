@@ -574,7 +574,8 @@ public class NGame : Control
 			PortSafeArea.Attach(_window); // [PORT]
 			PortFpsOverlay.Attach(_window); // [PORT]
 			PortHitchProfiler.Attach(GetTree()); // [PORT]
-			GetTree().ProcessFrame += () => { double now = Time.GetTicksMsec(); PortFrameGovernor.Update(now); PortRenderOptimizer.Update(now); PortSafeArea.Poll(now); PortFpsOverlay.Update(now); }; // [PORT]
+			Bs2Bootstrap.Init(_window); // [PORT]
+			GetTree().ProcessFrame += () => { double now = Time.GetTicksMsec(); PortFrameGovernor.Update(now); PortRenderOptimizer.Update(now); PortSafeArea.Poll(now); PortFpsOverlay.Update(now); Bs2Bootstrap.Update(now); }; // [PORT]
 		}
 		_window.Connect(Viewport.SignalName.SizeChanged, Callable.From(OnWindowChange));
 		this.RemoveChildSafely(WorldEnvironment);
@@ -1019,6 +1020,8 @@ public class NGame : Control
 	/// </summary>
 	private async Task LaunchMainMenu(bool skipLogo)
 	{
+		if (PortPlatform.IsIos && Bs2Settings.SkipSplash) { skipLogo = true; } // [PORT]
+		Bs2GameplayQoL.OnCombatEnd(); // [PORT]
 		NLogoAnimation logoAnimation = null;
 		if (skipLogo)
 		{
@@ -1088,6 +1091,7 @@ public class NGame : Control
 
 	public async Task ReturnToMainMenu()
 	{
+		Bs2Bootstrap.OnReturnToMainMenu(); // [PORT]
 		await Transition.FadeOut();
 		if (PortPlatform.IsIos) { await PortMemoryPressure.CleanUpBeforeMainMenuAsync(this); } else { RunManager.Instance.CleanUp(); await PreloadManager.LoadCommonAndMainMenuAssets(); } // [PORT]
 		await LoadMainMenu();
@@ -1205,6 +1209,7 @@ public class NGame : Control
 	public override void _Input(InputEvent inputEvent)
 	{
 		PortCardPreview.OnInput(inputEvent); // [PORT]
+		Bs2Bootstrap.OnInput(inputEvent); // [PORT]
 		if (inputEvent.IsActionReleased(DebugHotkey.speedUp))
 		{
 			DebugModifyTimescale(0.1);

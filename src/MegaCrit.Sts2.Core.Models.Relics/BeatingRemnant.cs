@@ -16,6 +16,7 @@ public sealed class BeatingRemnant : RelicModel
 	private const string _maxHpLossKey = "MaxHpLoss";
 
 	private decimal _damageReceivedThisTurn;
+	internal decimal PortDamageReceivedThisTurn => _damageReceivedThisTurn; // [PORT]
 
 	public override RelicRarity Rarity => RelicRarity.Rare;
 
