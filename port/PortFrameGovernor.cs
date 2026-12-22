@@ -45,7 +45,7 @@ internal static unsafe class PortFrameGovernor
             try { _thermalState = _thermalFn(); } catch { _thermalState = 0; }
         }
 
-        int target = _thermalState >= 3 ? 30 : (_thermalState == 2 ? 45 : 60);
+        const int target = 60;
 
         if (target != _currentCap || Engine.MaxFps != target)
         {

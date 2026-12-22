@@ -46,6 +46,22 @@ public static class PortRenderOptimizer
 		tree.NodeAdded += OnNodeAdded;
 	}
 
+	public static void OptimizeEpochSlot(Control? slotImage, Control? outline)
+	{
+		if (!PortPlatform.IsIos)
+		{
+			return;
+		}
+		if (slotImage != null && GodotObject.IsInstanceValid(slotImage))
+		{
+			slotImage.ClipChildren = CanvasItem.ClipChildrenMode.Disabled;
+		}
+		if (outline != null && GodotObject.IsInstanceValid(outline))
+		{
+			outline.Material = null;
+		}
+	}
+
 	public static void FreezeEpochBlurViewport(
 		SubViewport? subViewport,
 		SubViewportContainer? container = null,

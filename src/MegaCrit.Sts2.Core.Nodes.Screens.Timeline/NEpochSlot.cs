@@ -383,6 +383,7 @@ public class NEpochSlot : NButton
 		SaveManager.Instance.RevealEpoch(model.Id);
 		_slotImage.Modulate = Colors.White;
 		_slotImage.ClipChildren = ClipChildrenMode.AndDraw;
+		PortRenderOptimizer.OptimizeEpochSlot(_slotImage, _outline); // [PORT]
 		_chains.Visible = false;
 		NTimelineScreen.Instance.OpenInspectScreen(this, playAnimation: true);
 	}
@@ -559,6 +560,7 @@ public class NEpochSlot : NButton
 		}
 		_slotImage.Modulate = Colors.White;
 		_slotImage.ClipChildren = ClipChildrenMode.AndDraw;
+		PortRenderOptimizer.OptimizeEpochSlot(_slotImage, _outline); // [PORT]
 		_portrait.Visible = true;
 		if (State == EpochSlotState.Complete)
 		{
