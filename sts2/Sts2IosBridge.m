@@ -27,6 +27,8 @@ static void sts2_exclude_transient_documents_from_backup(void) {
             @"port_warmup_stats_v1.txt",
             @"port_warmup_stats_v2.txt",
             @"port_diag.txt",
+            @"port_log.txt",
+            @"port_log.prev.txt",
             @"hitch_log.txt",
             @"audioprobe.txt",
         ];

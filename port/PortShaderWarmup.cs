@@ -30,12 +30,20 @@ public static class PortShaderWarmup
 	private const string CanvasMatrixKey = "__port_canvas_blend_matrix_v1__";
 
 	private const int InitialDelayFrames = 45;
-	private const int BatchScenes = 8;
-	private const int BatchVisualNodeCap = 64;
+	private const int PreloadLookahead = 4;
+	private const int MaxThreadedWaitFrames = 60;
+	private const int NormalMaxBatchScenes = 2;
+	private const int NormalBatchVisualNodeCap = 32;
+	private const long NormalBuildBudgetMs = 12;
+	private const long NormalVerySlowFrameMs = 100;
+	private const int TurboMaxBatchScenes = 6;
+	private const int TurboBatchVisualNodeCap = 64;
+	private const long TurboBuildBudgetMs = 60;
+	private const long TurboVerySlowFrameMs = 250;
 	private const int CanvasMatrixChunkNodes = 16;
 	private const long ProgressFlushIntervalMs = 5_000;
 	private const int ProgressFlushEveryItems = 40;
-	private const long VerySlowFrameMs = 250;
+	private const int LogMilestoneEveryItems = 50;
 	private const long CompletionBannerMs = 1_500;
 	private const int MaxSceneRecursionDepth = 4;
 	private const int MaxVisualNodesPerScene = 48;
@@ -95,13 +103,19 @@ public static class PortShaderWarmup
 	};
 
 	private static readonly HashSet<string> _warmedPaths = new(StringComparer.Ordinal);
-	private static readonly HashSet<string> _sessionWarmedGpuParticleKeys = new(StringComparer.Ordinal);
+	private static readonly HashSet<string> _sessionWarmedPipelineKeys = new(StringComparer.Ordinal);
 	private static bool _warmedLoaded;
 	private static bool _warmedDirty;
 	private static bool _started;
 	private static bool _stepBusy;
 	private static int _transitionDepth;
 	private static bool _backgroundStoppedForSession;
+	private static bool _turboMode;
+
+	private static int CurrentMaxBatchScenes => _turboMode ? TurboMaxBatchScenes : NormalMaxBatchScenes;
+	private static int CurrentBatchVisualNodeCap => _turboMode ? TurboBatchVisualNodeCap : NormalBatchVisualNodeCap;
+	private static long CurrentBuildBudgetMs => _turboMode ? TurboBuildBudgetMs : NormalBuildBudgetMs;
+	private static long CurrentVerySlowFrameMs => _turboMode ? TurboVerySlowFrameMs : NormalVerySlowFrameMs;
 
 	public static bool IsWarmingUp => _stepBusy;
 
@@ -109,6 +123,7 @@ public static class PortShaderWarmup
 	private static PanelContainer? _uiPanel;
 	private static Label? _uiLabel;
 	private static ProgressBar? _uiBar;
+	private static Button? _uiTurboButton;
 	private static Button? _uiPauseButton;
 
 	private static int _lastTotalDiscovered;
@@ -122,6 +137,9 @@ public static class PortShaderWarmup
 	private static int _scenesRenderedCount;
 	private static int _scenesSkippedNullCount;
 	private static int _ppmDedupedCount;
+	private static int _sessionPipelineDedupedCount;
+	private static int _threadedLoadCount;
+	private static int _errorCount;
 	private static int _scenesTruncatedCount;
 	private static readonly Dictionary<string, int> _unknownNodeTypes = new(StringComparer.Ordinal);
 	private static readonly Dictionary<string, int> _unknownWithMatNodeTypes = new(StringComparer.Ordinal);
@@ -144,19 +162,19 @@ public static class PortShaderWarmup
 		public readonly Dictionary<string, SubViewport> SubViewports = new(StringComparer.Ordinal);
 		public readonly HashSet<string> SceneNodeDedupe = new(StringComparer.Ordinal);
 		public readonly HashSet<string> ActiveSceneStack = new(StringComparer.Ordinal);
-		public readonly bool AllowSessionPpmSkip;
+		public readonly bool AllowSessionDedupe;
 		public int VisualNodeCount;
 		public bool HasInterestingVisual;
 		public bool HasGpuParticles;
 		public int PpmDeduped;
 		public bool HitNodeCap;
 
-		public CloneBuildContext(Node2D root, ImageTexture fallbackTex, QuadMesh fallbackMesh, bool allowSessionPpmSkip)
+		public CloneBuildContext(Node2D root, ImageTexture fallbackTex, QuadMesh fallbackMesh, bool allowSessionDedupe)
 		{
 			Root = root;
 			FallbackTex = fallbackTex;
 			FallbackMesh = fallbackMesh;
-			AllowSessionPpmSkip = allowSessionPpmSkip;
+			AllowSessionDedupe = allowSessionDedupe;
 		}
 
 		public Node GetOrCreateTargetParent(SubViewportSpec? svSpec)
@@ -188,6 +206,7 @@ public static class PortShaderWarmup
 			return;
 		}
 		_started = true;
+		PortLog.Init();
 		EnsureWarmedSetLoaded();
 		_ = RunBackgroundWarmupAsync(tree);
 	}
@@ -291,7 +310,8 @@ public static class PortShaderWarmup
 				}
 				catch (Exception ex)
 				{
-					Log.Warn($"[PortShaderWarmup] Transition pre-warm failed for {path}: {ex.Message}");
+					_errorCount++;
+					PortLog.Warn("PortShaderWarmup", $"Transition pre-warm failed for {path}: {ex.Message}");
 					MarkWarmed(path);
 				}
 			}
@@ -309,12 +329,13 @@ public static class PortShaderWarmup
 
 			if (warmedThisCall > 0)
 			{
-				Log.Info($"[PortShaderWarmup] Transition pre-warmed {warmedThisCall}/{candidates.Count} asset(s) in {sw.ElapsedMilliseconds}ms (budget={budgetMs}ms)");
+				PortLog.Info("PortShaderWarmup", $"Transition pre-warmed {warmedThisCall}/{candidates.Count} asset(s) in {sw.ElapsedMilliseconds}ms (budget={budgetMs}ms)");
 			}
 		}
 		catch (Exception ex)
 		{
-			Log.Warn($"[PortShaderWarmup] Transition pre-warm error: {ex.Message}");
+			_errorCount++;
+			PortLog.Warn("PortShaderWarmup", $"Transition pre-warm error: {ex.Message}");
 		}
 		finally
 		{
@@ -371,24 +392,27 @@ public static class PortShaderWarmup
 				}
 				_lastElapsedMs = sw.ElapsedMilliseconds;
 				WriteDiag(totalDiscovered, totalDiscovered, sessionWarmed: 0, sw.ElapsedMilliseconds, complete: true);
-				Log.Info($"[PortShaderWarmup] All {totalDiscovered} targets already warmed (v{WarmupVersion}, complete=True).");
+				PortLog.Info("PortShaderWarmup", $"All {totalDiscovered} targets already warmed (v{WarmupVersion}, complete=True).");
 				return;
 			}
 
 			int initialWarmed = CountTargetsWarmed(allTargets);
-			Log.Info($"[PortShaderWarmup] Starting one-time Main Menu warmup (v{WarmupVersion}): {pending.Count} remaining out of {totalDiscovered} (VFX-first).");
+			PortLog.Info("PortShaderWarmup", $"Starting full-shader Main Menu warmup (v{WarmupVersion}): {pending.Count} remaining out of {totalDiscovered} (lookahead={PreloadLookahead}, sessionDedupe=on).");
 			EnsureFallbackResources();
 			CreateProgressOverlay(tree, initialWarmed, totalDiscovered);
 
+			var inFlightRequests = new HashSet<string>(StringComparer.Ordinal);
 			long lastFlushMs = sw.ElapsedMilliseconds;
 			int processedSinceFlush = 0;
+			int nextLogMilestone = initialWarmed + LogMilestoneEveryItems;
 			int idx = 0;
+			int currentWaitFrames = 0;
 
 			while (idx < pending.Count)
 			{
 				if (ShouldStopBackground())
 				{
-					Log.Info($"[PortShaderWarmup] Background warmup stopped cleanly (paused or gameplay started) at {CountTargetsWarmed(allTargets)}/{totalDiscovered}.");
+					PortLog.Info("PortShaderWarmup", $"Background warmup stopped cleanly (paused or gameplay started) at {CountTargetsWarmed(allTargets)}/{totalDiscovered}, deduped={_sessionPipelineDedupedCount}, threaded={_threadedLoadCount}, errors={_errorCount}.");
 					break;
 				}
 
@@ -398,11 +422,20 @@ public static class PortShaderWarmup
 					continue;
 				}
 
+				QueueLookaheadRequests(pending, idx, inFlightRequests);
+
 				_stepBusy = true;
+				int maxBatchScenes = CurrentMaxBatchScenes;
+				int batchNodeCap = CurrentBatchVisualNodeCap;
+				long buildBudgetMs = CurrentBuildBudgetMs;
+				long verySlowFrameMs = CurrentVerySlowFrameMs;
+				long batchBuildStartMs = sw.ElapsedMilliseconds;
+
 				var batchContainer = new Node2D { Name = "WarmupBatch" };
-				var batchRenderedPaths = new List<string>(BatchScenes);
+				var batchRenderedPaths = new List<string>(maxBatchScenes);
 				bool batchHasGpuParticles = false;
 				bool ranCanvasMatrix = false;
+				bool waitingForThreadedLoad = false;
 
 				try
 				{
@@ -411,22 +444,31 @@ public static class PortShaderWarmup
 						host = CreateHiddenHost(tree);
 					}
 
-					// Fill up to BatchScenes visual items per render step; non-visual scenes are marked
-					// immediately without burning a render frame.
+					// Fill up to maxBatchScenes visual items per render step within buildBudgetMs;
+					// deduplicated/non-visual items are marked immediately without burning a render frame.
 					int scannedThisTurn = 0;
 					int batchVisualNodes = 0;
-					while (idx < pending.Count && batchRenderedPaths.Count < BatchScenes && scannedThisTurn < 24 && (batchRenderedPaths.Count == 0 || batchVisualNodes < BatchVisualNodeCap))
+					while (idx < pending.Count
+						&& batchRenderedPaths.Count < maxBatchScenes
+						&& scannedThisTurn < 24
+						&& (batchRenderedPaths.Count == 0 || batchVisualNodes < batchNodeCap))
 					{
 						if (ShouldStopBackground())
 						{
 							break;
 						}
+						if (batchRenderedPaths.Count > 0 && (sw.ElapsedMilliseconds - batchBuildStartMs) >= buildBudgetMs)
+						{
+							break;
+						}
 
-						string target = pending[idx++];
-						scannedThisTurn++;
+						QueueLookaheadRequests(pending, idx, inFlightRequests);
 
+						string target = pending[idx];
 						if (_warmedPaths.Contains(target))
 						{
+							idx++;
+							scannedThisTurn++;
 							continue;
 						}
 
@@ -435,9 +477,9 @@ public static class PortShaderWarmup
 							// Flush any accumulated batch first, then run chunked CanvasMatrixKey at the end.
 							if (batchRenderedPaths.Count > 0)
 							{
-								idx--;
 								break;
 							}
+							idx++;
 							batchContainer.Free();
 							batchContainer = null;
 							await WarmupCanvasBlendMatrixAsync(tree, host, sw);
@@ -453,11 +495,74 @@ public static class PortShaderWarmup
 							break;
 						}
 
+						Resource? res = null;
+						bool stillLoading = false;
+						if (inFlightRequests.Contains(target))
+						{
+							ResourceLoader.ThreadLoadStatus status;
+							try
+							{
+								status = ResourceLoader.LoadThreadedGetStatus(target);
+							}
+							catch
+							{
+								status = ResourceLoader.ThreadLoadStatus.Failed;
+							}
+
+							if (status == ResourceLoader.ThreadLoadStatus.Loaded)
+							{
+								inFlightRequests.Remove(target);
+								currentWaitFrames = 0;
+								try
+								{
+									res = ResourceLoader.LoadThreadedGet(target);
+									if (res != null)
+									{
+										_threadedLoadCount++;
+									}
+								}
+								catch (Exception ex)
+								{
+									_errorCount++;
+									PortLog.Warn("PortShaderWarmup", $"LoadThreadedGet failed for {target}: {ex.Message}");
+									res = LoadForBackground(target);
+								}
+							}
+							else if (status == ResourceLoader.ThreadLoadStatus.InProgress && currentWaitFrames < MaxThreadedWaitFrames)
+							{
+								stillLoading = true;
+							}
+							else
+							{
+								inFlightRequests.Remove(target);
+								currentWaitFrames = 0;
+								res = LoadForBackground(target);
+							}
+						}
+						else
+						{
+							res = LoadForBackground(target);
+						}
+
+						if (stillLoading)
+						{
+							if (batchRenderedPaths.Count > 0)
+							{
+								// Render what we already have instead of waiting synchronously.
+								break;
+							}
+							currentWaitFrames++;
+							waitingForThreadedLoad = true;
+							break;
+						}
+
+						idx++;
+						scannedThisTurn++;
+
 						try
 						{
-							Resource? res = LoadForBackground(target);
 							bool itemHasGpuParticles = false;
-							Node2D? itemNode = res != null ? BuildWarmupContainerForResource(res, target, allowSessionPpmSkip: true, out itemHasGpuParticles) : null;
+							Node2D? itemNode = res != null ? BuildWarmupContainerForResource(res, target, allowSessionDedupe: true, out itemHasGpuParticles) : null;
 							if (itemNode != null)
 							{
 								batchContainer.AddChild(itemNode);
@@ -477,7 +582,8 @@ public static class PortShaderWarmup
 						}
 						catch (Exception ex)
 						{
-							Log.Warn($"[PortShaderWarmup] Background warmup skipped {target}: {ex.Message}");
+							_errorCount++;
+							PortLog.Warn("PortShaderWarmup", $"Background warmup skipped {target}: {ex.Message}");
 							_scenesSkippedNullCount++;
 							_statsPopulated = true;
 							MarkWarmed(target);
@@ -491,7 +597,7 @@ public static class PortShaderWarmup
 						{
 							// GPUParticles2D needs 2 ProcessFrames (compute emit + draw) so Metal compiles both compute & render PSOs.
 							int rest = batchHasGpuParticles ? 2 : 1;
-							await RenderAndReleaseAsync(tree, host, batchContainer, restFrames: rest, slowThresholdMs: VerySlowFrameMs, slowExtraFrames: 1, sw);
+							await RenderAndReleaseAsync(tree, host, batchContainer, restFrames: rest, slowThresholdMs: verySlowFrameMs, slowExtraFrames: 1, sw);
 							batchContainer = null;
 							foreach (string warmedPath in batchRenderedPaths)
 							{
@@ -504,15 +610,19 @@ public static class PortShaderWarmup
 						{
 							batchContainer.Free();
 							batchContainer = null;
-							// Yield 1 frame after scanning non-visual files so touch input stays responsive.
-							await YieldFrames(tree, 1);
+							// Yield 1 frame while waiting for threaded I/O or after scanning non-visual/deduped files.
+							if (waitingForThreadedLoad || scannedThisTurn > 0)
+							{
+								await YieldFrames(tree, 1);
+							}
 						}
 					}
 				}
 				catch (Exception ex)
 				{
+					_errorCount++;
 					SafeQueueFree(batchContainer);
-					Log.Warn($"[PortShaderWarmup] Batch error: {ex.Message}");
+					PortLog.Warn("PortShaderWarmup", $"Batch error: {ex.Message}");
 				}
 				finally
 				{
@@ -521,6 +631,12 @@ public static class PortShaderWarmup
 
 				int currentWarmed = CountTargetsWarmed(allTargets);
 				UpdateProgressOverlay(currentWarmed, totalDiscovered);
+
+				if (currentWarmed >= nextLogMilestone)
+				{
+					PortLog.Info("PortShaderWarmup", $"Progress {currentWarmed}/{totalDiscovered} elapsed={sw.ElapsedMilliseconds}ms turbo={_turboMode} deduped={_sessionPipelineDedupedCount} threaded={_threadedLoadCount} errors={_errorCount}");
+					nextLogMilestone = currentWarmed + LogMilestoneEveryItems;
+				}
 
 				long nowMs = sw.ElapsedMilliseconds;
 				if (processedSinceFlush >= ProgressFlushEveryItems || nowMs - lastFlushMs >= ProgressFlushIntervalMs)
@@ -547,7 +663,7 @@ public static class PortShaderWarmup
 			_lastElapsedMs = sw.ElapsedMilliseconds;
 			_lastComplete = complete;
 			WriteDiag(finalWarmed, totalDiscovered, sessionWarmed, sw.ElapsedMilliseconds, complete);
-			Log.Info($"[PortShaderWarmup] Session finished (v{WarmupVersion}): warmed_total={finalWarmed}/{totalDiscovered}, session_warmed={sessionWarmed}, elapsed={sw.ElapsedMilliseconds}ms, complete={complete}, stopped={_backgroundStoppedForSession}");
+			PortLog.Info("PortShaderWarmup", $"Session finished (v{WarmupVersion}): warmed_total={finalWarmed}/{totalDiscovered}, session_warmed={sessionWarmed}, elapsed={sw.ElapsedMilliseconds}ms, complete={complete}, stopped={_backgroundStoppedForSession}, deduped={_sessionPipelineDedupedCount}, threaded={_threadedLoadCount}, errors={_errorCount}");
 
 			if (complete && !_backgroundStoppedForSession)
 			{
@@ -562,6 +678,7 @@ public static class PortShaderWarmup
 		}
 		catch (Exception ex)
 		{
+			_errorCount++;
 			SafeQueueFree(host);
 			DestroyProgressOverlay();
 			_stepBusy = false;
@@ -570,7 +687,40 @@ public static class PortShaderWarmup
 			_lastElapsedMs = sw.ElapsedMilliseconds;
 			_lastComplete = complete;
 			WriteDiag(CountKnownWarmed(totalDiscovered), totalDiscovered, sessionWarmed, sw.ElapsedMilliseconds, complete);
-			GD.PrintErr($"[PortShaderWarmup] Background error: {ex.Message}");
+			PortLog.Error("PortShaderWarmup", "Background warmup fatal error", ex);
+		}
+	}
+
+	private static void QueueLookaheadRequests(List<string> pending, int startIdx, HashSet<string> inFlight)
+	{
+		if (inFlight.Count >= PreloadLookahead)
+		{
+			return;
+		}
+		for (int i = startIdx; i < pending.Count && inFlight.Count < PreloadLookahead; i++)
+		{
+			string candidate = pending[i];
+			if (candidate == CanvasMatrixKey || _warmedPaths.Contains(candidate) || inFlight.Contains(candidate))
+			{
+				continue;
+			}
+			try
+			{
+				if (!ResourceLoader.Exists(candidate))
+				{
+					continue;
+				}
+				Error err = ResourceLoader.LoadThreadedRequest(candidate, "", useSubThreads: false, cacheMode: ResourceLoader.CacheMode.Reuse);
+				if (err == Error.Ok)
+				{
+					inFlight.Add(candidate);
+				}
+			}
+			catch (Exception ex)
+			{
+				_errorCount++;
+				PortLog.Warn("PortShaderWarmup", $"LoadThreadedRequest failed for {candidate}: {ex.Message}");
+			}
 		}
 	}
 
@@ -620,32 +770,32 @@ public static class PortShaderWarmup
 			{
 				chunk.AddChild(nodes[j]);
 			}
-			await RenderAndReleaseAsync(tree, host, chunk, restFrames: 1, slowThresholdMs: VerySlowFrameMs, slowExtraFrames: 1, sw);
+			await RenderAndReleaseAsync(tree, host, chunk, restFrames: 1, slowThresholdMs: CurrentVerySlowFrameMs, slowExtraFrames: 1, sw);
 		}
 	}
 
 	private static Node2D? BuildWarmupContainerForResource(Resource res, string sourcePath)
 	{
-		return BuildWarmupContainerForResource(res, sourcePath, allowSessionPpmSkip: false, out _);
+		return BuildWarmupContainerForResource(res, sourcePath, allowSessionDedupe: false, out _);
 	}
 
-	private static Node2D? BuildWarmupContainerForResource(Resource res, string sourcePath, bool allowSessionPpmSkip, out bool hasGpuParticles)
+	private static Node2D? BuildWarmupContainerForResource(Resource res, string sourcePath, bool allowSessionDedupe, out bool hasGpuParticles)
 	{
 		hasGpuParticles = false;
 		EnsureFallbackResources();
 		if (res is PackedScene packed)
 		{
-			return BuildPureVisualSceneClone(packed, sourcePath, allowSessionPpmSkip, out hasGpuParticles);
+			return BuildPureVisualSceneClone(packed, sourcePath, allowSessionDedupe, out hasGpuParticles);
 		}
 		if (res is Material mat)
 		{
 			hasGpuParticles = mat is ParticleProcessMaterial || (mat is ShaderMaterial psm && psm.Shader?.GetMode() == Shader.Mode.Particles);
-			return BuildMaterialWarmupContainer(mat);
+			return BuildMaterialWarmupContainer(mat, allowSessionDedupe);
 		}
 		if (res is Shader shader)
 		{
 			hasGpuParticles = shader.GetMode() == Shader.Mode.Particles;
-			return BuildMaterialWarmupContainer(new ShaderMaterial { Shader = shader });
+			return BuildMaterialWarmupContainer(new ShaderMaterial { Shader = shader }, allowSessionDedupe);
 		}
 		return null;
 	}
@@ -750,6 +900,16 @@ public static class PortShaderWarmup
 		bar.AddThemeStyleboxOverride("background", barBg);
 		bar.AddThemeStyleboxOverride("fill", barFill);
 
+		var turboBtn = new Button
+		{
+			Text = _turboMode ? "Nhanh ✓" : "Nhanh",
+			MouseFilter = Control.MouseFilterEnum.Stop,
+			CustomMinimumSize = new Vector2(78f, 30f),
+			Modulate = _turboMode ? new Color(1.0f, 0.85f, 0.35f, 1.0f) : Colors.White,
+		};
+		turboBtn.AddThemeFontSizeOverride("font_size", 14);
+		turboBtn.Connect(BaseButton.SignalName.Pressed, Callable.From(OnTurboButtonPressed));
+
 		var pauseBtn = new Button
 		{
 			Text = "Tạm dừng",
@@ -761,6 +921,7 @@ public static class PortShaderWarmup
 
 		hbox.AddChild(label);
 		hbox.AddChild(bar);
+		hbox.AddChild(turboBtn);
 		hbox.AddChild(pauseBtn);
 		panel.AddChild(hbox);
 		layer.AddChild(panel);
@@ -770,16 +931,28 @@ public static class PortShaderWarmup
 		_uiPanel = panel;
 		_uiLabel = label;
 		_uiBar = bar;
+		_uiTurboButton = turboBtn;
 		_uiPauseButton = pauseBtn;
 
 		UpdateProgressOverlay(current, total);
+	}
+
+	private static void OnTurboButtonPressed()
+	{
+		_turboMode = !_turboMode;
+		if (_uiTurboButton != null && GodotObject.IsInstanceValid(_uiTurboButton))
+		{
+			_uiTurboButton.Text = _turboMode ? "Nhanh ✓" : "Nhanh";
+			_uiTurboButton.Modulate = _turboMode ? new Color(1.0f, 0.85f, 0.35f, 1.0f) : Colors.White;
+		}
+		PortLog.Info("PortShaderWarmup", $"Turbo mode toggled: {_turboMode} (maxBatch={CurrentMaxBatchScenes}, budgetMs={CurrentBuildBudgetMs})");
 	}
 
 	private static void OnPauseButtonPressed()
 	{
 		_backgroundStoppedForSession = true;
 		DestroyProgressOverlay();
-		Log.Info("[PortShaderWarmup] User tapped Pause; stopping background warmup for this session.");
+		PortLog.Info("PortShaderWarmup", "User tapped Pause; stopping background warmup for this session.");
 	}
 
 	private static void UpdateProgressOverlay(int current, int total)
@@ -819,6 +992,10 @@ public static class PortShaderWarmup
 			_uiBar.MaxValue = Math.Max(1, total);
 			_uiBar.Value = Math.Max(1, total);
 		}
+		if (_uiTurboButton != null && GodotObject.IsInstanceValid(_uiTurboButton))
+		{
+			_uiTurboButton.Visible = false;
+		}
 		if (_uiPauseButton != null && GodotObject.IsInstanceValid(_uiPauseButton))
 		{
 			_uiPauseButton.Visible = false;
@@ -832,59 +1009,104 @@ public static class PortShaderWarmup
 		_uiPanel = null;
 		_uiLabel = null;
 		_uiBar = null;
+		_uiTurboButton = null;
 		_uiPauseButton = null;
 	}
 
-	private static Node2D BuildMaterialWarmupContainer(Material mat)
+	private static bool ShouldEmitSessionPipeline(string dedupeKey, bool allowSessionDedupe)
+	{
+		if (!allowSessionDedupe)
+		{
+			return true;
+		}
+		if (_sessionWarmedPipelineKeys.Add(dedupeKey))
+		{
+			return true;
+		}
+		_sessionPipelineDedupedCount++;
+		return false;
+	}
+
+	private static Node2D? BuildMaterialWarmupContainer(Material mat, bool allowSessionDedupe)
 	{
 		EnsureFallbackResources();
 		var container = new Node2D();
+		string matKey = MaterialKey(mat);
 		if (mat is ParticleProcessMaterial || (mat is ShaderMaterial psm && psm.Shader?.GetMode() == Shader.Mode.Particles))
 		{
-			container.AddChild(new GpuParticles2D
+			if (ShouldEmitSessionPipeline(string.Concat("GPUParticles2D|none|", matKey, "|F|root||0"), allowSessionDedupe))
 			{
-				ProcessMaterial = mat,
-				Texture = _fallbackTex,
-				Amount = 1,
-				Emitting = true,
-				OneShot = false,
-				VisibilityRect = new Rect2(-64, -64, 128, 128),
-			});
-			container.AddChild(new GpuParticles2D
+				container.AddChild(new GpuParticles2D
+				{
+					ProcessMaterial = mat,
+					Texture = _fallbackTex,
+					Amount = 1,
+					Emitting = true,
+					OneShot = false,
+					VisibilityRect = new Rect2(-64, -64, 128, 128),
+				});
+			}
+			if (ShouldEmitSessionPipeline(string.Concat("GPUParticles2D|none|", matKey, "|T|root||0"), allowSessionDedupe))
 			{
-				ProcessMaterial = mat,
-				Texture = _fallbackTex,
-				TrailEnabled = true,
-				TrailSections = 4,
-				TrailSectionSubdivisions = 2,
-				Amount = 1,
-				Emitting = true,
-				OneShot = false,
-				VisibilityRect = new Rect2(-64, -64, 128, 128),
-			});
+				container.AddChild(new GpuParticles2D
+				{
+					ProcessMaterial = mat,
+					Texture = _fallbackTex,
+					TrailEnabled = true,
+					TrailSections = 4,
+					TrailSectionSubdivisions = 2,
+					Amount = 1,
+					Emitting = true,
+					OneShot = false,
+					VisibilityRect = new Rect2(-64, -64, 128, 128),
+				});
+			}
 		}
 		else
 		{
-			container.AddChild(new Sprite2D { Texture = _fallbackTex, Material = mat });
-			container.AddChild(new ColorRect { Size = new Vector2(8f, 8f), Material = mat });
-			container.AddChild(new Line2D
+			if (ShouldEmitSessionPipeline(string.Concat("Sprite2D|", matKey, "|none|F|root||0"), allowSessionDedupe))
 			{
-				Points = new[] { Vector2.Zero, new Vector2(8f, 8f) },
-				Width = 4f,
-				Material = mat,
-			});
-			container.AddChild(new Polygon2D
+				container.AddChild(new Sprite2D { Texture = _fallbackTex, Material = mat });
+			}
+			if (ShouldEmitSessionPipeline(string.Concat("ColorRect|", matKey, "|none|F|root||0"), allowSessionDedupe))
 			{
-				Polygon = new[] { Vector2.Zero, new Vector2(8f, 0f), new Vector2(0f, 8f) },
-				Material = mat,
-			});
-			container.AddChild(new MeshInstance2D
+				container.AddChild(new ColorRect { Size = new Vector2(8f, 8f), Material = mat });
+			}
+			if (ShouldEmitSessionPipeline(string.Concat("Line2D|", matKey, "|none|F|root||0"), allowSessionDedupe))
 			{
-				Mesh = _fallbackQuadMesh,
-				Texture = _fallbackTex,
-				Material = mat,
-			});
-			container.AddChild(new NinePatchRect { Texture = _fallbackTex, Size = new Vector2(8f, 8f), Material = mat });
+				container.AddChild(new Line2D
+				{
+					Points = new[] { Vector2.Zero, new Vector2(8f, 8f) },
+					Width = 4f,
+					Material = mat,
+				});
+			}
+			if (ShouldEmitSessionPipeline(string.Concat("Polygon2D|", matKey, "|none|F|root||0"), allowSessionDedupe))
+			{
+				container.AddChild(new Polygon2D
+				{
+					Polygon = new[] { Vector2.Zero, new Vector2(8f, 0f), new Vector2(0f, 8f) },
+					Material = mat,
+				});
+			}
+			if (ShouldEmitSessionPipeline(string.Concat("MeshInstance2D|", matKey, "|none|F|root||0"), allowSessionDedupe))
+			{
+				container.AddChild(new MeshInstance2D
+				{
+					Mesh = _fallbackQuadMesh,
+					Texture = _fallbackTex,
+					Material = mat,
+				});
+			}
+			if (ShouldEmitSessionPipeline(string.Concat("NinePatchRect|", matKey, "|none|F|root||0"), allowSessionDedupe))
+			{
+				container.AddChild(new NinePatchRect { Texture = _fallbackTex, Size = new Vector2(8f, 8f), Material = mat });
+			}
+		}
+		if (container.GetChildCount() == 0)
+		{
+			container.Free();
+			return null;
 		}
 		return container;
 	}
@@ -894,12 +1116,12 @@ public static class PortShaderWarmup
 	/// non-visual side effects. Returns null if the scene has no shaders/materials/particles/
 	/// SubViewports/BackBufferCopy/CanvasGroup worth warming up.
 	/// </summary>
-	private static Node2D? BuildPureVisualSceneClone(PackedScene packed, string sourcePath, bool allowSessionPpmSkip, out bool hasGpuParticles)
+	private static Node2D? BuildPureVisualSceneClone(PackedScene packed, string sourcePath, bool allowSessionDedupe, out bool hasGpuParticles)
 	{
 		hasGpuParticles = false;
 		EnsureFallbackResources();
 		var root = new Node2D { Name = "WarmupSceneClone" };
-		var ctx = new CloneBuildContext(root, _fallbackTex!, _fallbackQuadMesh!, allowSessionPpmSkip);
+		var ctx = new CloneBuildContext(root, _fallbackTex!, _fallbackQuadMesh!, allowSessionDedupe);
 		bool pushedRoot = !string.IsNullOrEmpty(sourcePath) && ctx.ActiveSceneStack.Add(sourcePath);
 
 		try
@@ -1150,14 +1372,12 @@ public static class PortShaderWarmup
 			return null;
 		}
 
-		// With an exact 64-bit ParticleProcessMaterial key, skip re-rendering an identical GPU particle
-		// compute+canvas pipeline combination that was already rendered earlier in this warmup session.
-		if (ctx.AllowSessionPpmSkip && nodeType == "GPUParticles2D" && processMat is ParticleProcessMaterial)
+		// Deduplicate ALL pipeline combinations across the warmup session while preserving 100% of
+		// unique shader/material/blend/trail/SubViewport/copy/clip Metal PSO combinations.
+		if (ctx.AllowSessionDedupe && !_sessionWarmedPipelineKeys.Add(dedupeKey))
 		{
-			if (!_sessionWarmedGpuParticleKeys.Add(dedupeKey))
-			{
-				return null;
-			}
+			_sessionPipelineDedupedCount++;
+			return null;
 		}
 
 		try
@@ -1169,7 +1389,7 @@ public static class PortShaderWarmup
 					var gp = new GpuParticles2D
 					{
 						ProcessMaterial = processMat,
-						Texture = GetTextureProp(props, "texture") ?? ctx.FallbackTex,
+						Texture = ctx.FallbackTex,
 						TrailEnabled = trailEnabled,
 						TrailSections = Math.Clamp(GetIntProp(props, "trail_sections", 8), 2, 16),
 						TrailSectionSubdivisions = Math.Clamp(GetIntProp(props, "trail_section_subdivisions", 4), 1, 8),
@@ -1190,7 +1410,7 @@ public static class PortShaderWarmup
 				{
 					var cp = new CpuParticles2D
 					{
-						Texture = GetTextureProp(props, "texture") ?? ctx.FallbackTex,
+						Texture = ctx.FallbackTex,
 						Amount = 1,
 						Emitting = true,
 						OneShot = false,
@@ -1203,7 +1423,7 @@ public static class PortShaderWarmup
 				{
 					var sp = new Sprite2D
 					{
-						Texture = GetTextureProp(props, "texture") ?? ctx.FallbackTex,
+						Texture = ctx.FallbackTex,
 					};
 					ApplyCommonCanvasProps(sp, props, effectiveMat);
 					return sp;
@@ -1212,7 +1432,7 @@ public static class PortShaderWarmup
 				{
 					var tr = new TextureRect
 					{
-						Texture = GetTextureProp(props, "texture") ?? ctx.FallbackTex,
+						Texture = ctx.FallbackTex,
 						Size = new Vector2(8f, 8f),
 					};
 					ApplyCommonCanvasProps(tr, props, effectiveMat);
@@ -1222,7 +1442,7 @@ public static class PortShaderWarmup
 				{
 					var np = new NinePatchRect
 					{
-						Texture = GetTextureProp(props, "texture") ?? ctx.FallbackTex,
+						Texture = ctx.FallbackTex,
 						Size = new Vector2(8f, 8f),
 					};
 					ApplyCommonCanvasProps(np, props, effectiveMat);
@@ -1248,7 +1468,7 @@ public static class PortShaderWarmup
 					var poly = new Polygon2D
 					{
 						Polygon = pts,
-						Texture = GetTextureProp(props, "texture"),
+						Texture = HasNonNullTextureProp(props, "texture") ? ctx.FallbackTex : null,
 					};
 					ApplyCommonCanvasProps(poly, props, effectiveMat);
 					return poly;
@@ -1264,7 +1484,7 @@ public static class PortShaderWarmup
 					{
 						Points = pts,
 						Width = (float)Math.Max(1.0, GetDoubleProp(props, "width", 4.0)),
-						Texture = GetTextureProp(props, "texture"),
+						Texture = HasNonNullTextureProp(props, "texture") ? ctx.FallbackTex : null,
 						TextureMode = (Line2D.LineTextureMode)GetIntProp(props, "texture_mode", 0),
 					};
 					ApplyCommonCanvasProps(line, props, effectiveMat);
@@ -1275,7 +1495,7 @@ public static class PortShaderWarmup
 					var mi = new MeshInstance2D
 					{
 						Mesh = GetMeshProp(props, "mesh") ?? ctx.FallbackMesh,
-						Texture = GetTextureProp(props, "texture") ?? ctx.FallbackTex,
+						Texture = ctx.FallbackTex,
 					};
 					ApplyCommonCanvasProps(mi, props, effectiveMat);
 					return mi;
@@ -1454,6 +1674,11 @@ public static class PortShaderWarmup
 			}
 		}
 		return null;
+	}
+
+	private static bool HasNonNullTextureProp(Dictionary<string, Variant>? props, string key)
+	{
+		return props != null && props.TryGetValue(key, out Variant val) && val.Obj != null;
 	}
 
 	private static Texture2D? GetTextureProp(Dictionary<string, Variant>? props, string key)
@@ -1710,11 +1935,9 @@ public static class PortShaderWarmup
 			{
 				return null;
 			}
-			// Load scenes with CacheMode.Ignore so background warmup does not pin hundreds of scenes in RAM.
-			var mode = path.EndsWith(".tscn", StringComparison.OrdinalIgnoreCase)
-				? ResourceLoader.CacheMode.Ignore
-				: ResourceLoader.CacheMode.Reuse;
-			return ResourceLoader.Load<Resource>(path, null, mode);
+			// Use CacheMode.Reuse so shared sub-scenes/materials aren't re-parsed hundreds of times;
+			// Godot's ResourceCache holds weak references so unused scenes still release promptly.
+			return ResourceLoader.Load<Resource>(path, null, ResourceLoader.CacheMode.Reuse);
 		}
 		catch
 		{
@@ -1864,7 +2087,7 @@ public static class PortShaderWarmup
 			string diagPath = Path.Combine(OS.GetUserDataDir(), "port_diag.txt");
 			string content = string.Format(
 				CultureInfo.InvariantCulture,
-				"utc={0:O}\nwarmup_version={1}\nwarmed_total={2}/{3}\nwarmed_all_unique={4}\nsession_warmed={5}\ntransition_warmed={6}\nelapsed_ms={7}\ncomplete={8}\nscenes_rendered={9}\nscenes_skipped_null={10}\nppm_deduped={11}\nscenes_truncated_cap={12}\ntop_unknown_node_types={13}\ntop_unknown_with_mat={14}\nsafe_area={15}\n",
+				"utc={0:O}\nwarmup_version={1}\nwarmed_total={2}/{3}\nwarmed_all_unique={4}\nsession_warmed={5}\ntransition_warmed={6}\nelapsed_ms={7}\ncomplete={8}\nscenes_rendered={9}\nscenes_skipped_null={10}\nppm_deduped={11}\nsession_pipeline_deduped={12}\nthreaded_loads={13}\nturbo_mode={14}\nerror_count={15}\nscenes_truncated_cap={16}\ntop_unknown_node_types={17}\ntop_unknown_with_mat={18}\nsafe_area={19}\n",
 				DateTime.UtcNow,
 				WarmupVersion,
 				warmedTotal,
@@ -1877,6 +2100,10 @@ public static class PortShaderWarmup
 				_scenesRenderedCount,
 				_scenesSkippedNullCount,
 				_ppmDedupedCount,
+				_sessionPipelineDedupedCount,
+				_threadedLoadCount,
+				_turboMode,
+				_errorCount,
 				_scenesTruncatedCount,
 				topUnknown,
 				topUnknownWithMat,
