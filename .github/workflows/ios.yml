@@ -286,7 +286,7 @@ jobs:
           name: sts2-unsigned-ipa
           path: build
 
-      - name: Publish IPA to rolling ios-dev prerelease
+      - name: Publish IPA to rolling ios-dev release (Latest)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -295,13 +295,15 @@ jobs:
           if gh release view "$IPA_RELEASE_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release edit "$IPA_RELEASE_TAG" \
               --repo "${{ github.repository }}" \
+              --prerelease=false \
+              --latest \
               --title "$TITLE" \
               --notes-file build/release_notes.md
           else
             gh release create "$IPA_RELEASE_TAG" \
               --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
-              --prerelease \
+              --latest \
               --title "$TITLE" \
               --notes-file build/release_notes.md
           fi
