@@ -32,14 +32,10 @@ public static class PortShaderWarmup
 	private const int InitialDelayFrames = 45;
 	private const int PreloadLookahead = 4;
 	private const int MaxThreadedWaitFrames = 60;
-	private const int NormalMaxBatchScenes = 2;
-	private const int NormalBatchVisualNodeCap = 32;
-	private const long NormalBuildBudgetMs = 12;
-	private const long NormalVerySlowFrameMs = 100;
-	private const int TurboMaxBatchScenes = 6;
-	private const int TurboBatchVisualNodeCap = 64;
-	private const long TurboBuildBudgetMs = 60;
-	private const long TurboVerySlowFrameMs = 250;
+	private const int MaxBatchScenes = 6;
+	private const int BatchVisualNodeCap = 64;
+	private const long BuildBudgetMs = 60;
+	private const long VerySlowFrameMs = 250;
 	private const int CanvasMatrixChunkNodes = 16;
 	private const long ProgressFlushIntervalMs = 5_000;
 	private const int ProgressFlushEveryItems = 40;
@@ -110,12 +106,6 @@ public static class PortShaderWarmup
 	private static bool _stepBusy;
 	private static int _transitionDepth;
 	private static bool _backgroundStoppedForSession;
-	private static bool _turboMode;
-
-	private static int CurrentMaxBatchScenes => _turboMode ? TurboMaxBatchScenes : NormalMaxBatchScenes;
-	private static int CurrentBatchVisualNodeCap => _turboMode ? TurboBatchVisualNodeCap : NormalBatchVisualNodeCap;
-	private static long CurrentBuildBudgetMs => _turboMode ? TurboBuildBudgetMs : NormalBuildBudgetMs;
-	private static long CurrentVerySlowFrameMs => _turboMode ? TurboVerySlowFrameMs : NormalVerySlowFrameMs;
 
 	public static bool IsWarmingUp => _stepBusy;
 
@@ -123,7 +113,6 @@ public static class PortShaderWarmup
 	private static PanelContainer? _uiPanel;
 	private static Label? _uiLabel;
 	private static ProgressBar? _uiBar;
-	private static Button? _uiTurboButton;
 	private static Button? _uiPauseButton;
 
 	private static int _lastTotalDiscovered;
@@ -425,14 +414,10 @@ public static class PortShaderWarmup
 				QueueLookaheadRequests(pending, idx, inFlightRequests);
 
 				_stepBusy = true;
-				int maxBatchScenes = CurrentMaxBatchScenes;
-				int batchNodeCap = CurrentBatchVisualNodeCap;
-				long buildBudgetMs = CurrentBuildBudgetMs;
-				long verySlowFrameMs = CurrentVerySlowFrameMs;
 				long batchBuildStartMs = sw.ElapsedMilliseconds;
 
 				var batchContainer = new Node2D { Name = "WarmupBatch" };
-				var batchRenderedPaths = new List<string>(maxBatchScenes);
+				var batchRenderedPaths = new List<string>(MaxBatchScenes);
 				bool batchHasGpuParticles = false;
 				bool ranCanvasMatrix = false;
 				bool waitingForThreadedLoad = false;
@@ -444,20 +429,20 @@ public static class PortShaderWarmup
 						host = CreateHiddenHost(tree);
 					}
 
-					// Fill up to maxBatchScenes visual items per render step within buildBudgetMs;
+					// Fill up to MaxBatchScenes visual items per render step within BuildBudgetMs;
 					// deduplicated/non-visual items are marked immediately without burning a render frame.
 					int scannedThisTurn = 0;
 					int batchVisualNodes = 0;
 					while (idx < pending.Count
-						&& batchRenderedPaths.Count < maxBatchScenes
+						&& batchRenderedPaths.Count < MaxBatchScenes
 						&& scannedThisTurn < 24
-						&& (batchRenderedPaths.Count == 0 || batchVisualNodes < batchNodeCap))
+						&& (batchRenderedPaths.Count == 0 || batchVisualNodes < BatchVisualNodeCap))
 					{
 						if (ShouldStopBackground())
 						{
 							break;
 						}
-						if (batchRenderedPaths.Count > 0 && (sw.ElapsedMilliseconds - batchBuildStartMs) >= buildBudgetMs)
+						if (batchRenderedPaths.Count > 0 && (sw.ElapsedMilliseconds - batchBuildStartMs) >= BuildBudgetMs)
 						{
 							break;
 						}
@@ -597,7 +582,7 @@ public static class PortShaderWarmup
 						{
 							// GPUParticles2D needs 2 ProcessFrames (compute emit + draw) so Metal compiles both compute & render PSOs.
 							int rest = batchHasGpuParticles ? 2 : 1;
-							await RenderAndReleaseAsync(tree, host, batchContainer, restFrames: rest, slowThresholdMs: verySlowFrameMs, slowExtraFrames: 1, sw);
+							await RenderAndReleaseAsync(tree, host, batchContainer, restFrames: rest, slowThresholdMs: VerySlowFrameMs, slowExtraFrames: 1, sw);
 							batchContainer = null;
 							foreach (string warmedPath in batchRenderedPaths)
 							{
@@ -634,7 +619,7 @@ public static class PortShaderWarmup
 
 				if (currentWarmed >= nextLogMilestone)
 				{
-					PortLog.Info("PortShaderWarmup", $"Progress {currentWarmed}/{totalDiscovered} elapsed={sw.ElapsedMilliseconds}ms turbo={_turboMode} deduped={_sessionPipelineDedupedCount} threaded={_threadedLoadCount} errors={_errorCount}");
+					PortLog.Info("PortShaderWarmup", $"Progress {currentWarmed}/{totalDiscovered} elapsed={sw.ElapsedMilliseconds}ms mode=max deduped={_sessionPipelineDedupedCount} threaded={_threadedLoadCount} errors={_errorCount}");
 					nextLogMilestone = currentWarmed + LogMilestoneEveryItems;
 				}
 
@@ -770,7 +755,7 @@ public static class PortShaderWarmup
 			{
 				chunk.AddChild(nodes[j]);
 			}
-			await RenderAndReleaseAsync(tree, host, chunk, restFrames: 1, slowThresholdMs: CurrentVerySlowFrameMs, slowExtraFrames: 1, sw);
+			await RenderAndReleaseAsync(tree, host, chunk, restFrames: 1, slowThresholdMs: VerySlowFrameMs, slowExtraFrames: 1, sw);
 		}
 	}
 
@@ -900,16 +885,6 @@ public static class PortShaderWarmup
 		bar.AddThemeStyleboxOverride("background", barBg);
 		bar.AddThemeStyleboxOverride("fill", barFill);
 
-		var turboBtn = new Button
-		{
-			Text = _turboMode ? "Nhanh ✓" : "Nhanh",
-			MouseFilter = Control.MouseFilterEnum.Stop,
-			CustomMinimumSize = new Vector2(78f, 30f),
-			Modulate = _turboMode ? new Color(1.0f, 0.85f, 0.35f, 1.0f) : Colors.White,
-		};
-		turboBtn.AddThemeFontSizeOverride("font_size", 14);
-		turboBtn.Connect(BaseButton.SignalName.Pressed, Callable.From(OnTurboButtonPressed));
-
 		var pauseBtn = new Button
 		{
 			Text = "Tạm dừng",
@@ -921,7 +896,6 @@ public static class PortShaderWarmup
 
 		hbox.AddChild(label);
 		hbox.AddChild(bar);
-		hbox.AddChild(turboBtn);
 		hbox.AddChild(pauseBtn);
 		panel.AddChild(hbox);
 		layer.AddChild(panel);
@@ -931,21 +905,9 @@ public static class PortShaderWarmup
 		_uiPanel = panel;
 		_uiLabel = label;
 		_uiBar = bar;
-		_uiTurboButton = turboBtn;
 		_uiPauseButton = pauseBtn;
 
 		UpdateProgressOverlay(current, total);
-	}
-
-	private static void OnTurboButtonPressed()
-	{
-		_turboMode = !_turboMode;
-		if (_uiTurboButton != null && GodotObject.IsInstanceValid(_uiTurboButton))
-		{
-			_uiTurboButton.Text = _turboMode ? "Nhanh ✓" : "Nhanh";
-			_uiTurboButton.Modulate = _turboMode ? new Color(1.0f, 0.85f, 0.35f, 1.0f) : Colors.White;
-		}
-		PortLog.Info("PortShaderWarmup", $"Turbo mode toggled: {_turboMode} (maxBatch={CurrentMaxBatchScenes}, budgetMs={CurrentBuildBudgetMs})");
 	}
 
 	private static void OnPauseButtonPressed()
@@ -992,10 +954,6 @@ public static class PortShaderWarmup
 			_uiBar.MaxValue = Math.Max(1, total);
 			_uiBar.Value = Math.Max(1, total);
 		}
-		if (_uiTurboButton != null && GodotObject.IsInstanceValid(_uiTurboButton))
-		{
-			_uiTurboButton.Visible = false;
-		}
 		if (_uiPauseButton != null && GodotObject.IsInstanceValid(_uiPauseButton))
 		{
 			_uiPauseButton.Visible = false;
@@ -1009,7 +967,6 @@ public static class PortShaderWarmup
 		_uiPanel = null;
 		_uiLabel = null;
 		_uiBar = null;
-		_uiTurboButton = null;
 		_uiPauseButton = null;
 	}
 
@@ -1071,36 +1028,6 @@ public static class PortShaderWarmup
 			if (ShouldEmitSessionPipeline(string.Concat("ColorRect|", matKey, "|none|F|root||0"), allowSessionDedupe))
 			{
 				container.AddChild(new ColorRect { Size = new Vector2(8f, 8f), Material = mat });
-			}
-			if (ShouldEmitSessionPipeline(string.Concat("Line2D|", matKey, "|none|F|root||0"), allowSessionDedupe))
-			{
-				container.AddChild(new Line2D
-				{
-					Points = new[] { Vector2.Zero, new Vector2(8f, 8f) },
-					Width = 4f,
-					Material = mat,
-				});
-			}
-			if (ShouldEmitSessionPipeline(string.Concat("Polygon2D|", matKey, "|none|F|root||0"), allowSessionDedupe))
-			{
-				container.AddChild(new Polygon2D
-				{
-					Polygon = new[] { Vector2.Zero, new Vector2(8f, 0f), new Vector2(0f, 8f) },
-					Material = mat,
-				});
-			}
-			if (ShouldEmitSessionPipeline(string.Concat("MeshInstance2D|", matKey, "|none|F|root||0"), allowSessionDedupe))
-			{
-				container.AddChild(new MeshInstance2D
-				{
-					Mesh = _fallbackQuadMesh,
-					Texture = _fallbackTex,
-					Material = mat,
-				});
-			}
-			if (ShouldEmitSessionPipeline(string.Concat("NinePatchRect|", matKey, "|none|F|root||0"), allowSessionDedupe))
-			{
-				container.AddChild(new NinePatchRect { Texture = _fallbackTex, Size = new Vector2(8f, 8f), Material = mat });
 			}
 		}
 		if (container.GetChildCount() == 0)
@@ -2087,7 +2014,7 @@ public static class PortShaderWarmup
 			string diagPath = Path.Combine(OS.GetUserDataDir(), "port_diag.txt");
 			string content = string.Format(
 				CultureInfo.InvariantCulture,
-				"utc={0:O}\nwarmup_version={1}\nwarmed_total={2}/{3}\nwarmed_all_unique={4}\nsession_warmed={5}\ntransition_warmed={6}\nelapsed_ms={7}\ncomplete={8}\nscenes_rendered={9}\nscenes_skipped_null={10}\nppm_deduped={11}\nsession_pipeline_deduped={12}\nthreaded_loads={13}\nturbo_mode={14}\nerror_count={15}\nscenes_truncated_cap={16}\ntop_unknown_node_types={17}\ntop_unknown_with_mat={18}\nsafe_area={19}\n",
+				"utc={0:O}\nwarmup_version={1}\nwarmed_total={2}/{3}\nwarmed_all_unique={4}\nsession_warmed={5}\ntransition_warmed={6}\nelapsed_ms={7}\ncomplete={8}\nscenes_rendered={9}\nscenes_skipped_null={10}\nppm_deduped={11}\nsession_pipeline_deduped={12}\nthreaded_loads={13}\nwarmup_mode=max\nerror_count={14}\nscenes_truncated_cap={15}\ntop_unknown_node_types={16}\ntop_unknown_with_mat={17}\nsafe_area={18}\n",
 				DateTime.UtcNow,
 				WarmupVersion,
 				warmedTotal,
@@ -2102,7 +2029,6 @@ public static class PortShaderWarmup
 				_ppmDedupedCount,
 				_sessionPipelineDedupedCount,
 				_threadedLoadCount,
-				_turboMode,
 				_errorCount,
 				_scenesTruncatedCount,
 				topUnknown,

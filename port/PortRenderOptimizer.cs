@@ -6,16 +6,26 @@ namespace MegaCrit.Sts2.Core.Helpers;
 public static class PortRenderOptimizer
 {
 	private const int EpochBlurFreezeDelayFrames = 3;
+	private const int MaxBakesPerFrame = 4;
 
 	private sealed class PendingViewportFreeze
 	{
 		public SubViewport Viewport;
+		public SubViewportContainer? Container;
+		public TextureRect? Portrait;
 		public ulong InstanceId;
 		public int FramesLeft;
 
-		public PendingViewportFreeze(SubViewport viewport, ulong instanceId, int framesLeft)
+		public PendingViewportFreeze(
+			SubViewport viewport,
+			SubViewportContainer? container,
+			TextureRect? portrait,
+			ulong instanceId,
+			int framesLeft)
 		{
 			Viewport = viewport;
+			Container = container;
+			Portrait = portrait;
 			InstanceId = instanceId;
 			FramesLeft = framesLeft;
 		}
@@ -36,7 +46,10 @@ public static class PortRenderOptimizer
 		tree.NodeAdded += OnNodeAdded;
 	}
 
-	public static void FreezeEpochBlurViewport(SubViewport? subViewport)
+	public static void FreezeEpochBlurViewport(
+		SubViewport? subViewport,
+		SubViewportContainer? container = null,
+		TextureRect? portrait = null)
 	{
 		if (!PortPlatform.IsIos || subViewport == null || !GodotObject.IsInstanceValid(subViewport))
 		{
@@ -47,7 +60,7 @@ public static class PortRenderOptimizer
 		{
 			return;
 		}
-		_pendingViewportFreezes.Add(new PendingViewportFreeze(subViewport, id, EpochBlurFreezeDelayFrames));
+		_pendingViewportFreezes.Add(new PendingViewportFreeze(subViewport, container, portrait, id, EpochBlurFreezeDelayFrames));
 	}
 
 	private static void OnNodeAdded(Node node)
@@ -103,6 +116,7 @@ public static class PortRenderOptimizer
 
 	private static void ProcessPendingViewportFreezes()
 	{
+		int bakedThisFrame = 0;
 		for (int i = _pendingViewportFreezes.Count - 1; i >= 0; i--)
 		{
 			PendingViewportFreeze pending = _pendingViewportFreezes[i];
@@ -117,13 +131,45 @@ public static class PortRenderOptimizer
 			{
 				continue;
 			}
-			pending.FramesLeft--;
-			if (pending.FramesLeft <= 0)
+			if (pending.FramesLeft > 0)
 			{
-				vp.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
-				_pendingViewportIds.Remove(pending.InstanceId);
-				_pendingViewportFreezes.RemoveAt(i);
+				pending.FramesLeft--;
 			}
+			if (pending.FramesLeft > 0)
+			{
+				continue;
+			}
+			if (bakedThisFrame >= MaxBakesPerFrame)
+			{
+				continue;
+			}
+			bakedThisFrame++;
+
+			try
+			{
+				TextureRect? portrait = pending.Portrait;
+				if (portrait != null && GodotObject.IsInstanceValid(portrait))
+				{
+					ViewportTexture? vpTex = vp.GetTexture();
+					if (vpTex != null && portrait.Texture == vpTex)
+					{
+						Image? img = vpTex.GetImage();
+						if (img != null && !img.IsEmpty())
+						{
+							portrait.Texture = ImageTexture.CreateFromImage(img);
+						}
+					}
+				}
+			}
+			catch { }
+
+			vp.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+			if (pending.Container != null && GodotObject.IsInstanceValid(pending.Container))
+			{
+				pending.Container.Visible = false;
+			}
+			_pendingViewportIds.Remove(pending.InstanceId);
+			_pendingViewportFreezes.RemoveAt(i);
 		}
 	}
 }
