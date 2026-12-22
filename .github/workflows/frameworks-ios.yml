@@ -1,0 +1,220 @@
+name: Build sts2-frameworks.zip (Godot iOS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'official-template = extract from official Godot mono templates (~2 min); build-from-source = compile C++ on macOS (~30-45 min)'
+        required: false
+        type: choice
+        options:
+          - official-template
+          - build-from-source
+        default: official-template
+      godot_tag:
+        description: 'Godot release tag'
+        required: false
+        default: '4.5.1-stable'
+      release_tag:
+        description: 'Target GitHub Release tag on this repo'
+        required: false
+        default: 'ios-frameworks'
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ${{ inputs.mode == 'build-from-source' && 'macos-15' || 'ubuntu-latest' }}
+    timeout-minutes: 120
+
+    permissions:
+      contents: write
+
+    env:
+      MODE: ${{ inputs.mode || 'official-template' }}
+      GODOT_TAG: ${{ inputs.godot_tag || '4.5.1-stable' }}
+      OUT_TAG: ${{ inputs.release_tag || 'ios-frameworks' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Extract official Godot mono iOS template
+        if: ${{ env.MODE == 'official-template' }}
+        run: |
+          set -euo pipefail
+          TPZ="Godot_v${GODOT_TAG}_mono_export_templates.tpz"
+          URL="https://github.com/godotengine/godot/releases/download/${GODOT_TAG}/${TPZ}"
+          WORK="$RUNNER_TEMP/godot-template"
+          OUT_DIR="$RUNNER_TEMP/frameworks-out"
+          rm -rf "$WORK" "$OUT_DIR"
+          mkdir -p "$WORK/tpz" "$WORK/ios" "$OUT_DIR"
+
+          echo "Downloading $URL ..."
+          curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$WORK/$TPZ" "$URL"
+
+          IOS_ZIP_ENTRY="$(unzip -Z1 "$WORK/$TPZ" | grep -E '(^|/)ios\.zip$' | head -n 1 || true)"
+          if [ -z "$IOS_ZIP_ENTRY" ]; then
+            echo "::error::Could not find ios.zip inside $TPZ"
+            unzip -Z1 "$WORK/$TPZ" | head -n 50
+            exit 1
+          fi
+          echo "Extracting $IOS_ZIP_ENTRY ..."
+          unzip -q "$WORK/$TPZ" "$IOS_ZIP_ENTRY" -d "$WORK/tpz"
+          rm -f "$WORK/$TPZ"
+
+          IOS_ZIP_PATH="$WORK/tpz/$IOS_ZIP_ENTRY"
+          unzip -q "$IOS_ZIP_PATH" -d "$WORK/ios"
+
+          GODOT_XCFW="$(find "$WORK/ios" -maxdepth 4 -type d -name "libgodot.ios.release.xcframework" | head -n 1 || true)"
+          if [ -z "$GODOT_XCFW" ]; then
+            echo "::error::Could not find libgodot.ios.release.xcframework inside ios.zip"
+            find "$WORK/ios" -maxdepth 4 -type d | head -n 50
+            exit 1
+          fi
+          MOLTENVK_XCFW="$(find "$WORK/ios" -maxdepth 4 -type d -name "MoltenVK.xcframework" | head -n 1 || true)"
+          if [ -z "$MOLTENVK_XCFW" ]; then
+            echo "::error::Could not find MoltenVK.xcframework inside ios.zip"
+            find "$WORK/ios" -maxdepth 4 -type d | head -n 50
+            exit 1
+          fi
+
+          echo "Copying $GODOT_XCFW -> $OUT_DIR/sts2.xcframework"
+          cp -R "$GODOT_XCFW" "$OUT_DIR/sts2.xcframework"
+          echo "Copying $MOLTENVK_XCFW -> $OUT_DIR/MoltenVK.xcframework"
+          cp -R "$MOLTENVK_XCFW" "$OUT_DIR/MoltenVK.xcframework"
+
+      - name: Build Godot iOS template_release from source (macOS)
+        if: ${{ env.MODE == 'build-from-source' }}
+        run: |
+          set -euo pipefail
+          OUT_DIR="$RUNNER_TEMP/frameworks-out"
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR"
+
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+          python3 -m venv "$RUNNER_TEMP/scons-venv"
+          "$RUNNER_TEMP/scons-venv/bin/pip" install --upgrade pip
+          "$RUNNER_TEMP/scons-venv/bin/pip" install "scons>=4.0"
+          echo "$RUNNER_TEMP/scons-venv/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/scons-venv/bin/scons" --version | head -n 5
+
+          git clone --depth 1 --branch "$GODOT_TAG" https://github.com/godotengine/godot.git "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+
+          ./misc/scripts/install_vulkan_sdk_macos.sh
+
+          MOLTENVK_XCFW=""
+          for base in "${VULKAN_SDK:-}" "$HOME/VulkanSDK" /usr/local/share /opt; do
+            if [ -n "$base" ] && [ -d "$base" ]; then
+              hit="$(find "$base" -maxdepth 5 -type d -name "MoltenVK.xcframework" 2>/dev/null | head -n 1 || true)"
+              if [ -n "$hit" ]; then
+                MOLTENVK_XCFW="$hit"
+                break
+              fi
+            fi
+          done
+          if [ -z "$MOLTENVK_XCFW" ]; then
+            echo "::error::Could not locate MoltenVK.xcframework after running install_vulkan_sdk_macos.sh"
+            exit 1
+          fi
+          echo "Found MoltenVK.xcframework at $MOLTENVK_XCFW"
+
+          "$RUNNER_TEMP/scons-venv/bin/scons" -j"$(sysctl -n hw.logicalcpu)" \
+            platform=ios \
+            arch=arm64 \
+            target=template_release \
+            module_mono_enabled=yes \
+            use_lto=no \
+            ios_simulator=no
+
+          SRC_LIB="bin/libgodot.ios.template_release.arm64.a"
+          if [ ! -f "$SRC_LIB" ]; then
+            echo "::error::Expected output library $SRC_LIB not found"
+            ls -la bin/
+            exit 1
+          fi
+          cp "$SRC_LIB" bin/libgodot.a
+          xcodebuild -create-xcframework \
+            -library bin/libgodot.a \
+            -output "$OUT_DIR/sts2.xcframework"
+          cp -R "$MOLTENVK_XCFW" "$OUT_DIR/MoltenVK.xcframework"
+
+      - name: Package & verify sts2-frameworks.zip
+        run: |
+          set -euo pipefail
+          OUT_DIR="$RUNNER_TEMP/frameworks-out"
+          test -f "$OUT_DIR/sts2.xcframework/Info.plist"
+          test -f "$OUT_DIR/MoltenVK.xcframework/Info.plist"
+          find "$OUT_DIR/sts2.xcframework" -type f -name "*.a" | grep -q .
+          find "$OUT_DIR/MoltenVK.xcframework" -type f -name "*.a" | grep -q .
+
+          cd "$OUT_DIR"
+          rm -f "$GITHUB_WORKSPACE/sts2-frameworks.zip"
+          zip -qry "$GITHUB_WORKSPACE/sts2-frameworks.zip" sts2.xcframework MoltenVK.xcframework
+          cd "$GITHUB_WORKSPACE"
+          ls -lh sts2-frameworks.zip
+
+          if command -v sha256sum >/dev/null 2>&1; then
+            SHA256="$(sha256sum sts2-frameworks.zip | awk '{print $1}')"
+          else
+            SHA256="$(shasum -a 256 sts2-frameworks.zip | awk '{print $1}')"
+          fi
+          echo "SHA256=$SHA256" >> "$GITHUB_ENV"
+          echo "sts2-frameworks.zip SHA-256: $SHA256"
+          {
+            echo "### sts2-frameworks.zip"
+            echo "- Mode: \`${MODE}\`"
+            echo "- Godot tag: \`${GODOT_TAG}\`"
+            echo "- Release tag: \`${OUT_TAG}\`"
+            echo "- SHA-256: \`${SHA256}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TITLE="Godot ${GODOT_TAG} iOS Frameworks (${MODE})"
+          NOTES=$(cat <<EOF
+          Prebuilt \`sts2-frameworks.zip\` (\`sts2.xcframework\` + \`MoltenVK.xcframework\`) for Slay the Spire 2 iOS port.
+
+          - Mode: \`${MODE}\`
+          - Godot tag: \`${GODOT_TAG}\`
+          - Workflow run: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          - Commit: \`${{ github.sha }}\`
+          - SHA-256: \`${SHA256}\`
+
+          > Note: Verify on a real iOS device before pinning this archive in \`checksums.sha256\`.
+          EOF
+          )
+          if gh release view "$OUT_TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release edit "$OUT_TAG" \
+              --repo "${{ github.repository }}" \
+              --latest=false \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          else
+            gh release create "$OUT_TAG" \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --latest=false \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          fi
+          gh release upload "$OUT_TAG" sts2-frameworks.zip \
+            --repo "${{ github.repository }}" \
+            --clobber
+          gh release view "$OUT_TAG" --repo "${{ github.repository }}" --json assets \
+            --jq '.assets[] | "\(.name)\t\(.size)\t\(.state)"'
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sts2-frameworks-zip
+          path: sts2-frameworks.zip
+          retention-days: 7
+          compression-level: 0
