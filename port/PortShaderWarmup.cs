@@ -30,9 +30,9 @@ public static class PortShaderWarmup
 	private const string CanvasMatrixKey = "__port_canvas_blend_matrix_v1__";
 
 	private const int InitialDelayFrames = 45;
-	private const int BatchScenes = 6;
+	private const int BatchScenes = 8;
 	private const int BatchVisualNodeCap = 64;
-	private const int CanvasMatrixChunkNodes = 12;
+	private const int CanvasMatrixChunkNodes = 16;
 	private const long ProgressFlushIntervalMs = 5_000;
 	private const int ProgressFlushEveryItems = 40;
 	private const long VerySlowFrameMs = 250;

@@ -570,10 +570,11 @@ public class NGame : Control
 			_window.ContentScaleSize = new Vector2I(1680, 1080); // [PORT]
 			Engine.MaxFps = 60;
 			PortParticleTuner.Attach(GetTree());
+			PortRenderOptimizer.Attach(GetTree()); // [PORT]
 			PortSafeArea.Attach(_window); // [PORT]
 			PortFpsOverlay.Attach(_window); // [PORT]
 			PortHitchProfiler.Attach(GetTree()); // [PORT]
-			GetTree().ProcessFrame += () => { double now = Time.GetTicksMsec(); PortFrameGovernor.Update(now); PortSafeArea.Poll(now); PortFpsOverlay.Update(now); }; // [PORT]
+			GetTree().ProcessFrame += () => { double now = Time.GetTicksMsec(); PortFrameGovernor.Update(now); PortRenderOptimizer.Update(now); PortSafeArea.Poll(now); PortFpsOverlay.Update(now); }; // [PORT]
 		}
 		_window.Connect(Viewport.SignalName.SizeChanged, Callable.From(OnWindowChange));
 		this.RemoveChildSafely(WorldEnvironment);

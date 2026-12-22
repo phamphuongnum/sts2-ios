@@ -582,6 +582,7 @@ public class NEpochSlot : NButton
 			_blurPortrait.Texture = model.Portrait;
 			_subViewportContainer.Visible = true;
 			_portrait.Texture = _subViewport.GetTexture();
+			PortRenderOptimizer.FreezeEpochBlurViewport(_subViewport); // [PORT]
 		}
 		MouseDefaultCursorShape = (CursorShape)((State == EpochSlotState.Complete) ? 16 : 0);
 	}
