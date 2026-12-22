@@ -25,7 +25,7 @@ iOS (arm64, iOS 14.0+) port of **Slay the Spire 2** (`v0.111.1`), built on **God
 
 The workflow fetches binary archives at build time and verifies each against `checksums.sha256`:
 - **`sts2.pck` (BYOA only — not hosted on Releases):** This repository distributes only the lightweight BYOA shell IPA (`bundle_pck=false`). Convert your own Steam `SlayTheSpire2.pck` locally with `python3 tools/byoa/build_ios_pck.py` (see [`docs/BYOA.md`](docs/BYOA.md)) and copy it to `Documents/sts2.pck` on device.
-- **`sts2-frameworks.zip`** (`v0.107.1-ios`): Contains `sts2.xcframework` (`libgodot.a` built with `module_mono_enabled=yes`) and `MoltenVK.xcframework`. Currently fetched from `HDZ123321/sts2-ios` (pinned by SHA-256 in `checksums.sha256`); see [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md) to rebuild from Godot 4.5.1 source or mirror to your own Releases.
+- **`sts2-frameworks.zip`** (`ios-frameworks`): Contains `sts2.xcframework` (`libgodot.a` with `module_mono_enabled=yes`) and `MoltenVK.xcframework`. Hosted directly on this repository's Releases and reproducible via `.github/workflows/frameworks-ios.yml` (`official-template` or `build-from-source`), pinned by SHA-256 in `checksums.sha256`.
 - **`spine-godot-ios.zip`** (`spine-godot-ios`): Patched Spine 4.2 GDExtension without GPU readback (reproducible via `.github/workflows/spine-ios.yml`).
 
 ## Key Technical Notes

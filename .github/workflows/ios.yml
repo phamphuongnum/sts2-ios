@@ -41,10 +41,8 @@ jobs:
       BUNDLE_PCK: ${{ inputs.bundle_pck && 'true' || 'false' }}
       GAME_VERSION: v0.111.1
       IPA_RELEASE_TAG: ios-dev
-      # Mirror sts2-frameworks.zip (SHA-256 in checksums.sha256) to this repo's Releases,
-      # then switch FW_REPO to ${{ github.repository }}.
-      FW_REPO: HDZ123321/sts2-ios
-      FW_TAG: v0.107.1-ios
+      FW_REPO: ${{ github.repository }}
+      FW_TAG: ios-frameworks
       FW_ASSET: sts2-frameworks.zip
       SPINE_TAG: spine-godot-ios
       SPINE_ASSET: spine-godot-ios.zip

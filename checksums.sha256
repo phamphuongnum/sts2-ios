@@ -1,10 +1,8 @@
 # Pinned SHA-256 checksums for external binary archives fetched by .github/workflows/ios.yml.
 # Update these hashes whenever a release asset is intentionally rebuilt or mirrored.
 #
-# Mirror note for sts2-frameworks.zip:
-#   Currently fetched from HDZ123321/sts2-ios (v0.107.1-ios) because it contains the patched
-#   110 MB libgodot.a. To remove the third-party repo dependency, download it, verify this
-#   exact SHA-256, upload it to this repo's Releases, and set FW_REPO: ${{ github.repository }}
-#   in .github/workflows/ios.yml.
-77fd37de15dcfbb8c47aca37dd299d85b77ca67cbb544bec468cd02d69dc15ba  sts2-frameworks.zip
+# Self-hosted archives on this repository's Releases:
+#   - sts2-frameworks.zip (tag: ios-frameworks): built/extracted via .github/workflows/frameworks-ios.yml
+#   - spine-godot-ios.zip (tag: spine-godot-ios): built via .github/workflows/spine-ios.yml
+3c9ea98e827dc4d11341e7844686804030ef370ca72d5df9a5467e9034733403  sts2-frameworks.zip
 8f757eaa14bb999b4721af88bef42e03584cbdc73d8f29cae5be5370c34d7e99  spine-godot-ios.zip
