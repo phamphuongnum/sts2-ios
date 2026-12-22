@@ -40,11 +40,7 @@ jobs:
       BUNDLE_ID: ${{ inputs.bundle_id || 'com.example.sts2' }}
       BUNDLE_PCK: ${{ inputs.bundle_pck && 'true' || 'false' }}
       GAME_VERSION: v0.111.1
-      # Note: repo Releases currently only hosts sts2.pck.zip under v0.113.1-ios;
-      # update PCK_TAG and checksums.sha256 once a dedicated v0.111.1 .pck asset is uploaded.
-      PCK_TAG: v0.113.1-ios
       IPA_RELEASE_TAG: ios-dev
-      PCK_ASSET: sts2.pck.zip
       # Mirror sts2-frameworks.zip (SHA-256 in checksums.sha256) to this repo's Releases,
       # then switch FW_REPO to ${{ github.repository }}.
       FW_REPO: HDZ123321/sts2-ios
@@ -96,14 +92,11 @@ jobs:
 
           if [ "${BUNDLE_PCK}" = "true" ]; then
             if [ ! -f sts2.pck ]; then
-              curl -fL --retry 5 --retry-delay 5 --retry-all-errors -o "$PCK_ASSET" \
-                "https://github.com/${{ github.repository }}/releases/download/${PCK_TAG}/${PCK_ASSET}"
-              verify_sha256 "$PCK_ASSET"
-              unzip -q "$PCK_ASSET" -d .
-              rm -f "$PCK_ASSET"
+              echo "::error::BYOA-only repository: sts2.pck.zip is not hosted on Releases. Keep bundle_pck=false and supply Documents/sts2.pck on device."
+              exit 1
             fi
           else
-            echo "Skipping sts2.pck.zip download (BUNDLE_PCK=false; lightweight BYOA shell IPA mode)"
+            echo "Skipping sts2.pck bundle (BUNDLE_PCK=false; lightweight BYOA shell IPA mode)"
           fi
 
           if [ ! -d sts2.xcframework ] || [ ! -d MoltenVK.xcframework ]; then
