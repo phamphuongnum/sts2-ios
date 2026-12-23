@@ -25,8 +25,8 @@ namespace MegaCrit.Sts2.Core.Helpers;
 /// </summary>
 internal static class Bs2HudWidgets
 {
-	private const float PotionPanelW = 110f;
-	private const float PotionPanelH = 56f;
+	private const float PotionPanelW = 148f;
+	private const float PotionPanelH = 72f;
 	private const string PotionBackdropPath = "res://images/atlases/ui_atlas.sprites/top_bar/top_bar_char_backdrop.tres";
 	private const string PotionIconPath = "res://images/atlases/potion_atlas.sprites/attack_potion.tres";
 	private const string GoldIconPath = "res://images/packed/sprite_fonts/gold_icon.png";
@@ -183,7 +183,7 @@ internal static class Bs2HudWidgets
 			SizeFlagsVertical = Control.SizeFlags.Fill,
 			MouseFilter = Control.MouseFilterEnum.Ignore,
 		};
-		hbox.AddThemeConstantOverride("separation", 4);
+		hbox.AddThemeConstantOverride("separation", 6);
 		margin.AddChild(hbox);
 
 		Texture2D? icon = TryLoadTex(PotionIconPath);
@@ -193,7 +193,7 @@ internal static class Bs2HudWidgets
 			{
 				Texture = icon,
 				ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-				CustomMinimumSize = new Vector2(28f, 28f),
+				CustomMinimumSize = new Vector2(42f, 42f),
 				StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
 				SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
 				MouseFilter = Control.MouseFilterEnum.Ignore,
@@ -209,8 +209,8 @@ internal static class Bs2HudWidgets
 		};
 		label.AddThemeColorOverride("font_color", Colors.White);
 		label.AddThemeColorOverride("font_outline_color", new Color("18282F"));
-		label.AddThemeConstantOverride("outline_size", 8);
-		label.AddThemeFontSizeOverride("font_size", 24);
+		label.AddThemeConstantOverride("outline_size", 10);
+		label.AddThemeFontSizeOverride("font_size", 34);
 		hbox.AddChild(label);
 		_potionLabel = label;
 		UpdatePotionLabel(initValue);
@@ -270,7 +270,7 @@ internal static class Bs2HudWidgets
 			MouseFilter = Control.MouseFilterEnum.Ignore,
 			GrowHorizontal = Control.GrowDirection.Both,
 			GrowVertical = Control.GrowDirection.Begin,
-			OffsetTop = -14f,
+			OffsetTop = -20f,
 			ZIndex = 20,
 		};
 		panel.SetAnchorsPreset(Control.LayoutPreset.CenterTop, false);
@@ -281,12 +281,12 @@ internal static class Bs2HudWidgets
 			BorderColor = new Color(0.6f, 0.5f, 0.2f, 1f),
 		};
 		style.SetBorderWidthAll(1);
-		style.SetCornerRadiusAll(4);
-		style.SetContentMarginAll(4f);
+		style.SetCornerRadiusAll(6);
+		style.SetContentMarginAll(8f);
 		panel.AddThemeStyleboxOverride("panel", style);
 
 		var hbox = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-		hbox.AddThemeConstantOverride("separation", 3);
+		hbox.AddThemeConstantOverride("separation", 5);
 		panel.AddChild(hbox);
 
 		Texture2D? scissors = null;
@@ -299,7 +299,7 @@ internal static class Bs2HudWidgets
 		}
 		if (scissors != null)
 		{
-			hbox.AddChild(BuildTinyIcon("scissors", scissors, 18));
+			hbox.AddChild(BuildTinyIcon("scissors", scissors, 28));
 		}
 
 		var costLabel = new Label
@@ -308,14 +308,14 @@ internal static class Bs2HudWidgets
 			VerticalAlignment = VerticalAlignment.Center,
 			MouseFilter = Control.MouseFilterEnum.Ignore,
 		};
-		costLabel.AddThemeFontSizeOverride("font_size", 16);
+		costLabel.AddThemeFontSizeOverride("font_size", 26);
 		costLabel.AddThemeColorOverride("font_color", Colors.White);
 		hbox.AddChild(costLabel);
 
 		Texture2D? gold = TryLoadTex(GoldIconPath);
 		if (gold != null)
 		{
-			hbox.AddChild(BuildTinyIcon("gold", gold, 16));
+			hbox.AddChild(BuildTinyIcon("gold", gold, 26));
 		}
 		return panel;
 	}
@@ -439,12 +439,12 @@ internal static class Bs2HudWidgets
 		{
 			HorizontalAlignment = HorizontalAlignment.Right,
 			MouseFilter = Control.MouseFilterEnum.Ignore,
-			Size = new Vector2(140f, 24f),
+			Size = new Vector2(190f, 38f),
 		};
 		label.AddThemeColorOverride("font_color", new Color(0.9f, 0.9f, 0.9f, 0.85f));
 		label.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.8f));
-		label.AddThemeConstantOverride("outline_size", 4);
-		label.AddThemeFontSizeOverride("font_size", 18);
+		label.AddThemeConstantOverride("outline_size", 6);
+		label.AddThemeFontSizeOverride("font_size", 28);
 		label.Position = Bs2Settings.ClockPos ?? GetDefaultClockPos(game);
 		_clockLayer.AddChild(label);
 		game.AddChild(_clockLayer);
@@ -454,7 +454,7 @@ internal static class Bs2HudWidgets
 	private static Vector2 GetDefaultClockPos(Node node)
 	{
 		Vector2 viewSize = node.GetViewport()?.GetVisibleRect().Size ?? new Vector2(1680f, 1080f);
-		return new Vector2(viewSize.X - 165f, PortSafeArea.TopInset + 100f);
+		return new Vector2(viewSize.X - 210f, PortSafeArea.TopInset + 100f);
 	}
 
 	public static void ResetClockPosition()

@@ -115,8 +115,8 @@ internal static class Bs2HandBadge
 		label.SetAnchorsPreset(Control.LayoutPreset.CenterTop, false);
 		label.AddThemeColorOverride("font_color", Colors.White);
 		label.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.95f));
-		label.AddThemeConstantOverride("outline_size", 8);
-		label.AddThemeFontSizeOverride("font_size", 72);
+		label.AddThemeConstantOverride("outline_size", 10);
+		label.AddThemeFontSizeOverride("font_size", 84);
 		parent.AddChild(label);
 		return label;
 	}

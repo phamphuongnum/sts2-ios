@@ -815,8 +815,8 @@ internal static class Bs2DamageTracker
 			label.AddThemeFontOverride("font", _cachedFont);
 		}
 		label.AddThemeColorOverride("font_color", new Color(1f, 0.3f, 0.3f, 1f));
-		label.AddThemeFontSizeOverride("font_size", 24);
-		label.AddThemeConstantOverride("outline_size", 6);
+		label.AddThemeFontSizeOverride("font_size", 36);
+		label.AddThemeConstantOverride("outline_size", 8);
 		label.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 1f));
 		parent.AddChild(label);
 		return label;

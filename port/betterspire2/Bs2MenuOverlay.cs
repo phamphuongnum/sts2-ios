@@ -32,14 +32,23 @@ internal static class Bs2MenuOverlay
 
 		var layer = new CanvasLayer { Name = "Bs2MenuLayer", Layer = 129 };
 
-		var pillStyle = new StyleBoxFlat { BgColor = new Color(0.08f, 0.14f, 0.22f, 0.72f) };
-		pillStyle.SetCornerRadiusAll(6);
+		var pillStyle = new StyleBoxFlat { BgColor = new Color(0.08f, 0.14f, 0.22f, 0.8f) };
+		pillStyle.SetCornerRadiusAll(8);
 		pillStyle.SetBorderWidthAll(1);
-		pillStyle.BorderColor = new Color(0.45f, 0.65f, 0.9f, 0.55f);
-		pillStyle.SetContentMargin(Side.Left, 10f);
-		pillStyle.SetContentMargin(Side.Right, 10f);
-		pillStyle.SetContentMargin(Side.Top, 3f);
-		pillStyle.SetContentMargin(Side.Bottom, 3f);
+		pillStyle.BorderColor = new Color(0.45f, 0.65f, 0.9f, 0.65f);
+		pillStyle.SetContentMargin(Side.Left, 14f);
+		pillStyle.SetContentMargin(Side.Right, 14f);
+		pillStyle.SetContentMargin(Side.Top, 6f);
+		pillStyle.SetContentMargin(Side.Bottom, 6f);
+
+		var pillHoverStyle = new StyleBoxFlat { BgColor = new Color(0.14f, 0.24f, 0.36f, 0.92f) };
+		pillHoverStyle.SetCornerRadiusAll(8);
+		pillHoverStyle.SetBorderWidthAll(2);
+		pillHoverStyle.BorderColor = new Color(0.6f, 0.8f, 1f, 0.85f);
+		pillHoverStyle.SetContentMargin(Side.Left, 14f);
+		pillHoverStyle.SetContentMargin(Side.Right, 14f);
+		pillHoverStyle.SetContentMargin(Side.Top, 6f);
+		pillHoverStyle.SetContentMargin(Side.Bottom, 6f);
 
 		var pill = new Button
 		{
@@ -50,16 +59,16 @@ internal static class Bs2MenuOverlay
 			AnchorRight = 0.5f,
 			AnchorTop = 0f,
 			AnchorBottom = 0f,
-			OffsetLeft = 104f,
-			OffsetRight = 158f,
+			OffsetLeft = 152f,
+			OffsetRight = 242f,
 			OffsetTop = PortSafeArea.TopInset + 6f,
-			OffsetBottom = PortSafeArea.TopInset + 32f,
+			OffsetBottom = PortSafeArea.TopInset + 46f,
 		};
-		pill.AddThemeFontSizeOverride("font_size", 14);
+		pill.AddThemeFontSizeOverride("font_size", 22);
 		pill.AddThemeColorOverride("font_color", new Color(0.95f, 0.98f, 1f, 0.95f));
 		pill.AddThemeStyleboxOverride("normal", pillStyle);
-		pill.AddThemeStyleboxOverride("hover", pillStyle);
-		pill.AddThemeStyleboxOverride("pressed", pillStyle);
+		pill.AddThemeStyleboxOverride("hover", pillHoverStyle);
+		pill.AddThemeStyleboxOverride("pressed", pillHoverStyle);
 		pill.Pressed += ToggleMenu;
 		layer.AddChild(pill);
 
@@ -87,7 +96,7 @@ internal static class Bs2MenuOverlay
 			{
 				_lastTopInset = topInset;
 				_pillBtn.OffsetTop = topInset + 6f;
-				_pillBtn.OffsetBottom = topInset + 32f;
+				_pillBtn.OffsetBottom = topInset + 46f;
 			}
 		}
 		if (_backdrop != null && _backdrop.Visible)
@@ -186,9 +195,9 @@ internal static class Bs2MenuOverlay
 
 		var panelStyle = new StyleBoxFlat { BgColor = new Color(0.08f, 0.1f, 0.14f, 0.96f) };
 		panelStyle.SetBorderWidthAll(2);
-		panelStyle.BorderColor = new Color(0.4f, 0.55f, 0.78f, 0.8f);
-		panelStyle.SetCornerRadiusAll(12);
-		panelStyle.SetContentMarginAll(18f);
+		panelStyle.BorderColor = new Color(0.4f, 0.55f, 0.78f, 0.85f);
+		panelStyle.SetCornerRadiusAll(14);
+		panelStyle.SetContentMarginAll(24f);
 
 		var panel = new PanelContainer
 		{
@@ -197,37 +206,41 @@ internal static class Bs2MenuOverlay
 			AnchorTop = 0.5f,
 			AnchorRight = 0.5f,
 			AnchorBottom = 0.5f,
-			OffsetLeft = -320f,
-			OffsetRight = 320f,
-			OffsetTop = -310f,
-			OffsetBottom = 310f,
+			OffsetLeft = -480f,
+			OffsetRight = 480f,
+			OffsetTop = -410f,
+			OffsetBottom = 410f,
 			MouseFilter = Control.MouseFilterEnum.Stop,
 		};
 		panel.AddThemeStyleboxOverride("panel", panelStyle);
 		backdrop.AddChild(panel);
 
 		var rootVbox = new VBoxContainer();
-		rootVbox.AddThemeConstantOverride("separation", 10);
+		rootVbox.AddThemeConstantOverride("separation", 14);
 		panel.AddChild(rootVbox);
 
 		// Header
 		var header = new HBoxContainer();
+		header.AddThemeConstantOverride("separation", 12);
 		var title = new Label
 		{
 			Text = "BetterSpire2 (iOS)",
 			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+			VerticalAlignment = VerticalAlignment.Center,
 		};
-		title.AddThemeFontSizeOverride("font_size", 24);
+		title.AddThemeFontSizeOverride("font_size", 34);
 		title.AddThemeColorOverride("font_color", Colors.White);
 		header.AddChild(title);
 
 		var closeBtn = new Button
 		{
 			Text = "Đóng",
-			CustomMinimumSize = new Vector2(96f, 40f),
+			CustomMinimumSize = new Vector2(130f, 54f),
 			FocusMode = Control.FocusModeEnum.None,
 		};
-		closeBtn.AddThemeFontSizeOverride("font_size", 18);
+		closeBtn.AddThemeFontSizeOverride("font_size", 24);
+		closeBtn.AddThemeColorOverride("font_color", Colors.White);
+		ApplyActionButtonStyle(closeBtn, new Color(0.22f, 0.28f, 0.38f, 1f), new Color(0.55f, 0.7f, 0.9f, 0.85f));
 		closeBtn.Pressed += CloseMenu;
 		header.AddChild(closeBtn);
 		rootVbox.AddChild(header);
@@ -244,7 +257,7 @@ internal static class Bs2MenuOverlay
 		{
 			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
 		};
-		list.AddThemeConstantOverride("separation", 6);
+		list.AddThemeConstantOverride("separation", 10);
 		scroll.AddChild(list);
 
 		AddToggle(list, "Tổng sát thương multi-hit (quái)", Bs2Settings.MultiHitTotals, v =>
@@ -323,17 +336,22 @@ internal static class Bs2MenuOverlay
 		rootVbox.AddChild(sep);
 
 		var actions = new HBoxContainer();
-		actions.AddThemeConstantOverride("separation", 10);
+		actions.AddThemeConstantOverride("separation", 12);
 		rootVbox.AddChild(actions);
+
+		var actionBg = new Color(0.18f, 0.24f, 0.34f, 1f);
+		var actionBorder = new Color(0.45f, 0.6f, 0.82f, 0.8f);
 
 		var resetRoundBtn = new Button
 		{
 			Text = "Reset Round",
 			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-			CustomMinimumSize = new Vector2(0f, 44f),
+			CustomMinimumSize = new Vector2(0f, 58f),
 			FocusMode = Control.FocusModeEnum.None,
 		};
-		resetRoundBtn.AddThemeFontSizeOverride("font_size", 18);
+		resetRoundBtn.AddThemeFontSizeOverride("font_size", 24);
+		resetRoundBtn.AddThemeColorOverride("font_color", Colors.White);
+		ApplyActionButtonStyle(resetRoundBtn, actionBg, actionBorder);
 		resetRoundBtn.Pressed += () =>
 		{
 			ulong now = Time.GetTicksMsec();
@@ -345,7 +363,7 @@ internal static class Bs2MenuOverlay
 			else
 			{
 				_resetConfirmUntilMs = now + ConfirmWindowMs;
-				resetRoundBtn.Text = "Bấm lại để xác nhận!";
+				resetRoundBtn.Text = "Xác nhận?";
 			}
 		};
 		actions.AddChild(resetRoundBtn);
@@ -355,10 +373,12 @@ internal static class Bs2MenuOverlay
 		{
 			Text = "Restart Run",
 			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
-			CustomMinimumSize = new Vector2(0f, 44f),
+			CustomMinimumSize = new Vector2(0f, 58f),
 			FocusMode = Control.FocusModeEnum.None,
 		};
-		restartRunBtn.AddThemeFontSizeOverride("font_size", 18);
+		restartRunBtn.AddThemeFontSizeOverride("font_size", 24);
+		restartRunBtn.AddThemeColorOverride("font_color", Colors.White);
+		ApplyActionButtonStyle(restartRunBtn, actionBg, actionBorder);
 		restartRunBtn.Pressed += () =>
 		{
 			ulong now = Time.GetTicksMsec();
@@ -370,7 +390,7 @@ internal static class Bs2MenuOverlay
 			else
 			{
 				_restartConfirmUntilMs = now + ConfirmWindowMs;
-				restartRunBtn.Text = "Bấm lại để xác nhận!";
+				restartRunBtn.Text = "Xác nhận?";
 			}
 		};
 		actions.AddChild(restartRunBtn);
@@ -379,10 +399,13 @@ internal static class Bs2MenuOverlay
 		var resetPosBtn = new Button
 		{
 			Text = "Reset vị trí HUD",
-			CustomMinimumSize = new Vector2(150f, 44f),
+			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+			CustomMinimumSize = new Vector2(0f, 58f),
 			FocusMode = Control.FocusModeEnum.None,
 		};
-		resetPosBtn.AddThemeFontSizeOverride("font_size", 16);
+		resetPosBtn.AddThemeFontSizeOverride("font_size", 24);
+		resetPosBtn.AddThemeColorOverride("font_color", Colors.White);
+		ApplyActionButtonStyle(resetPosBtn, actionBg, actionBorder);
 		resetPosBtn.Pressed += () =>
 		{
 			Bs2DamageTracker.ResetDragOffset();
@@ -394,17 +417,81 @@ internal static class Bs2MenuOverlay
 		return backdrop;
 	}
 
+	private static void ApplyActionButtonStyle(Button button, Color bg, Color border)
+	{
+		var normal = new StyleBoxFlat { BgColor = bg };
+		normal.SetCornerRadiusAll(8);
+		normal.SetBorderWidthAll(1);
+		normal.BorderColor = border;
+		normal.SetContentMargin(Side.Left, 12f);
+		normal.SetContentMargin(Side.Right, 12f);
+
+		var active = new StyleBoxFlat { BgColor = bg.Lightened(0.14f) };
+		active.SetCornerRadiusAll(8);
+		active.SetBorderWidthAll(2);
+		active.BorderColor = border.Lightened(0.15f);
+		active.SetContentMargin(Side.Left, 12f);
+		active.SetContentMargin(Side.Right, 12f);
+
+		var disabled = new StyleBoxFlat { BgColor = new Color(0.14f, 0.16f, 0.2f, 0.65f) };
+		disabled.SetCornerRadiusAll(8);
+		disabled.SetBorderWidthAll(1);
+		disabled.BorderColor = new Color(0.3f, 0.34f, 0.4f, 0.45f);
+		disabled.SetContentMargin(Side.Left, 12f);
+		disabled.SetContentMargin(Side.Right, 12f);
+
+		button.AddThemeStyleboxOverride("normal", normal);
+		button.AddThemeStyleboxOverride("hover", active);
+		button.AddThemeStyleboxOverride("pressed", active);
+		button.AddThemeStyleboxOverride("disabled", disabled);
+		button.AddThemeColorOverride("font_disabled_color", new Color(0.55f, 0.58f, 0.62f, 0.75f));
+	}
+
 	private static void AddToggle(VBoxContainer parent, string text, bool initialValue, Action<bool> onChanged)
 	{
-		var check = new CheckButton
+		var row = new HBoxContainer
+		{
+			CustomMinimumSize = new Vector2(0f, 58f),
+			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+		};
+		row.AddThemeConstantOverride("separation", 12);
+
+		var label = new Label
 		{
 			Text = text,
-			ButtonPressed = initialValue,
-			FocusMode = Control.FocusModeEnum.None,
-			CustomMinimumSize = new Vector2(0f, 42f),
+			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+			VerticalAlignment = VerticalAlignment.Center,
 		};
-		check.AddThemeFontSizeOverride("font_size", 19);
-		check.Toggled += (bool pressed) => onChanged(pressed);
-		parent.AddChild(check);
+		label.AddThemeFontSizeOverride("font_size", 26);
+		label.AddThemeColorOverride("font_color", new Color(0.95f, 0.97f, 1f, 1f));
+		row.AddChild(label);
+
+		bool state = initialValue;
+		var toggleBtn = new Button
+		{
+			CustomMinimumSize = new Vector2(116f, 48f),
+			FocusMode = Control.FocusModeEnum.None,
+			SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+		};
+		toggleBtn.AddThemeFontSizeOverride("font_size", 24);
+		toggleBtn.AddThemeColorOverride("font_color", Colors.White);
+
+		void RefreshToggleVisual()
+		{
+			toggleBtn.Text = state ? "BẬT" : "TẮT";
+			Color bg = state ? new Color(0.16f, 0.58f, 0.28f, 1f) : new Color(0.24f, 0.27f, 0.33f, 1f);
+			Color border = state ? new Color(0.32f, 0.78f, 0.45f, 0.95f) : new Color(0.45f, 0.49f, 0.56f, 0.8f);
+			ApplyActionButtonStyle(toggleBtn, bg, border);
+		}
+
+		RefreshToggleVisual();
+		toggleBtn.Pressed += () =>
+		{
+			state = !state;
+			RefreshToggleVisual();
+			onChanged(state);
+		};
+		row.AddChild(toggleBtn);
+		parent.AddChild(row);
 	}
 }

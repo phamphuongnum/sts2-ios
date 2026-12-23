@@ -36,11 +36,11 @@ internal static class PortFpsOverlay
 		{
 			BgColor = new Color(0f, 0f, 0f, 0.55f),
 		};
-		style.SetCornerRadiusAll(6);
-		style.SetContentMargin(Side.Left, 8f);
-		style.SetContentMargin(Side.Right, 8f);
-		style.SetContentMargin(Side.Top, 3f);
-		style.SetContentMargin(Side.Bottom, 3f);
+		style.SetCornerRadiusAll(8);
+		style.SetContentMargin(Side.Left, 14f);
+		style.SetContentMargin(Side.Right, 14f);
+		style.SetContentMargin(Side.Top, 6f);
+		style.SetContentMargin(Side.Bottom, 6f);
 
 		var panel = new PanelContainer
 		{
@@ -62,7 +62,7 @@ internal static class PortFpsOverlay
 			Text = "60 FPS | cap 60 | T0",
 			HorizontalAlignment = HorizontalAlignment.Center,
 		};
-		label.AddThemeFontSizeOverride("font_size", 14);
+		label.AddThemeFontSizeOverride("font_size", 22);
 		label.AddThemeColorOverride("font_color", new Color(0.95f, 0.98f, 0.95f, 0.95f));
 
 		panel.AddChild(label);
