@@ -585,6 +585,7 @@ public abstract class PowerModel : AbstractModel
 		AssertMutable();
 		Removed?.Invoke();
 		Owner.RemovePowerInternal(this);
+		MintyCombatTweaks.RefreshVulnWeakOnDebilitateRemoval(this); // [PORT]
 	}
 
 	protected override void DeepCloneFields()

@@ -290,6 +290,7 @@ public abstract class NMapPoint : NButton
 		_controllerSelectionReticle.OnDeselect();
 		RefreshColorInstantly();
 		RefreshState();
+		if (this is NNormalMapPoint mintyNormal) { MegaCrit.Sts2.Core.Helpers.MintyUiTweaks.PreservePinnedMapHighlight(mintyNormal); } // [PORT]
 	}
 
 	/// <summary>

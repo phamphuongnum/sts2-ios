@@ -1084,7 +1084,7 @@ public static class CardPileCmd
 		}
 		CardPile pile = PileType.Draw.GetPile(player);
 		List<CardModel> list = PileType.Discard.GetPile(player).Cards.ToList();
-		float timeBetweenCardAdds = Mathf.Min(0.045f, 0.8f / (float)list.Count);
+		float timeBetweenCardAdds = MintyCombatTweaks.GetShuffleDelay(Mathf.Min(0.045f, 0.8f / (float)list.Count)); // [PORT]
 		float randomTimeBetweenCardAdds = 1.11f * timeBetweenCardAdds;
 		HashSet<CardModel> drawPileCards = pile.Cards.ToHashSet();
 		list.AddRange(drawPileCards);

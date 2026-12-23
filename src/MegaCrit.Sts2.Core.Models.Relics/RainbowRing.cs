@@ -38,6 +38,9 @@ public sealed class RainbowRing : RelicModel
 		new PowerVar<DexterityPower>(1m)
 	});
 
+	internal int PortAttacksPlayedThisTurn => AttacksPlayedThisTurn; // [PORT]
+	internal int PortSkillsPlayedThisTurn => SkillsPlayedThisTurn; // [PORT]
+	internal int PortPowersPlayedThisTurn => PowersPlayedThisTurn; // [PORT]
 	private int AttacksPlayedThisTurn
 	{
 		get

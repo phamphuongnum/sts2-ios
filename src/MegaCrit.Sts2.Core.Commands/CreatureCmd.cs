@@ -754,6 +754,7 @@ public static class CreatureCmd
 			SfxCmd.Play("event:/sfx/heal");
 		}
 		creature.HealInternal(amount);
+		MintyRelicReminders.OnCreatureHealed(creature); // [PORT]
 		if (playAnim)
 		{
 			if (CombatManager.Instance.IsInProgress || creature.Player?.RunState.CurrentRoom is CombatRoom)

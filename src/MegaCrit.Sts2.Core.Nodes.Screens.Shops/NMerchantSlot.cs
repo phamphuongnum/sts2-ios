@@ -223,6 +223,7 @@ public abstract class NMerchantSlot : Control
 	protected abstract CanvasItem Visual { get; }
 
 	protected Player? Player => _merchantRug?.Inventory?.Player;
+	internal Player? PortPlayer => Player; // [PORT]
 
 	/// <inheritdoc cref="T:MegaCrit.Sts2.Core.Nodes.Screens.Shops.NMerchantSlot.HoveredEventHandler" />
 	public event HoveredEventHandler Hovered
@@ -327,6 +328,7 @@ public abstract class NMerchantSlot : Control
 
 	private void OnFocus()
 	{
+		MintyUiTweaks.OnMerchantSlotFocus(this); // [PORT]
 		_isHovered = true;
 		_hoverTween?.Kill();
 		Scale = _hoverScale;
@@ -336,6 +338,7 @@ public abstract class NMerchantSlot : Control
 
 	private void OnUnfocus()
 	{
+		MintyUiTweaks.OnMerchantSlotUnfocus(); // [PORT]
 		_isHovered = false;
 		_hoverTween?.Kill();
 		_hoverTween = CreateTween();

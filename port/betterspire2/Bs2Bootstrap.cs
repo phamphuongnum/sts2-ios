@@ -17,6 +17,7 @@ internal static class Bs2Bootstrap
 		}
 		_initialized = true;
 		Bs2Settings.Load();
+		MintySettings.Load();
 		Bs2MenuOverlay.Attach(window);
 		if (Bs2Settings.ShowClock)
 		{

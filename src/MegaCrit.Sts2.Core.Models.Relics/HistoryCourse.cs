@@ -16,6 +16,7 @@ public sealed class HistoryCourse : RelicModel
 
 	public override async Task AfterAutoPrePlayPhaseEntered(PlayerChoiceContext choiceContext, Player player)
 	{
+		MegaCrit.Sts2.Core.Helpers.MintyRelicReminders.OnHistoryCourseStopPulse(this); // [PORT]
 		if (player == Owner && Owner.PlayerCombatState.TurnNumber != 1)
 		{
 			CardModel cardModel = CombatManager.Instance.History.CardPlaysFinished.LastOrDefault((CardPlayFinishedEntry e) => e.CardPlay.Player == Owner && e.HappenedLastPlayerTurn(Owner) && e.CardPlay.Card.Type == CardType.Attack && !e.CardPlay.Card.IsDupe)?.CardPlay.Card;

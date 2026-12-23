@@ -147,6 +147,8 @@ public static class Hook
 			await model.AfterBlockGained(creature, amount, props, cardSource);
 			model.InvokeExecutionFinished();
 		}
+		if (LocalContext.IsMe(creature)) { MegaCrit.Sts2.Core.Helpers.MintyRelicReminders.NotifyEndTurnRemindersChanged(); } // [PORT]
+		if (creature.GetPower<MegaCrit.Sts2.Core.Models.Powers.UnmovablePower>() is { } unmovable) { MegaCrit.Sts2.Core.Helpers.MintyCombatTweaks.RefreshPowerDisplays(unmovable); } // [PORT]
 	}
 
 	/// <summary>
@@ -215,6 +217,7 @@ public static class Hook
 			model.InvokeExecutionFinished();
 			choiceContext.PopModel(model);
 		}
+		MegaCrit.Sts2.Core.Helpers.MintyRelicReminders.NotifyEndTurnRemindersChanged(); // [PORT]
 	}
 
 	/// <summary>
@@ -291,6 +294,8 @@ public static class Hook
 			model.InvokeExecutionFinished();
 			choiceContext.PopModel(model);
 		}
+		MegaCrit.Sts2.Core.Helpers.MintyRelicReminders.NotifyEndTurnRemindersChanged(); MegaCrit.Sts2.Core.Helpers.MintyRelicReminders.OnCardPlayedForHistoryCourse(cardPlay); MegaCrit.Sts2.Core.Helpers.MintyRelicReminders.NotifyCardOverlaysChanged(); // [PORT]
+		if (cardPlay.Player?.Creature?.GetPower<MegaCrit.Sts2.Core.Models.Powers.PaleBlueDotPower>() is { } pbd) { MegaCrit.Sts2.Core.Helpers.MintyCombatTweaks.RefreshPowerDisplays(pbd); } // [PORT]
 	}
 
 	/// <summary>
@@ -332,6 +337,7 @@ public static class Hook
 			await model.AfterCombatEnd(room);
 			model.InvokeExecutionFinished();
 		}
+		MegaCrit.Sts2.Core.Helpers.MintyRelicReminders.OnCombatEndForHistoryCourse(); // [PORT]
 	}
 
 	/// <summary>
@@ -536,6 +542,7 @@ public static class Hook
 			await model.AfterEnergySpent(card, amount);
 			model.InvokeExecutionFinished();
 		}
+		MegaCrit.Sts2.Core.Helpers.MintyRelicReminders.NotifyEndTurnRemindersChanged(); // [PORT]
 	}
 
 	/// <summary>
@@ -914,6 +921,8 @@ public static class Hook
 			model.InvokeExecutionFinished();
 			choiceContext.PopModel(model);
 		}
+		MegaCrit.Sts2.Core.Helpers.MintyRelicReminders.NotifyEndTurnRemindersChanged(); // [PORT]
+		if (player?.Creature?.GetPower<MegaCrit.Sts2.Core.Models.Powers.UnmovablePower>() is { } unmovableTurn) { MegaCrit.Sts2.Core.Helpers.MintyCombatTweaks.RefreshPowerDisplays(unmovableTurn); } // [PORT]
 	}
 
 	/// <summary>
@@ -1036,6 +1045,7 @@ public static class Hook
 			await model.AfterPowerAmountChanged(choiceContext, power, amount, applier, cardSource);
 			model.InvokeExecutionFinished();
 		}
+		if (power is MegaCrit.Sts2.Core.Models.Powers.VulnerablePower or MegaCrit.Sts2.Core.Models.Powers.WeakPower) { MegaCrit.Sts2.Core.Helpers.MintyCombatTweaks.RefreshPowerDisplays(power); } // [PORT]
 	}
 
 	/// <summary>
@@ -1184,6 +1194,7 @@ public static class Hook
 			await model.AfterSideTurnStartLate(side, participants, combatState);
 			model.InvokeExecutionFinished();
 		}
+		if (side == CombatSide.Player) { MegaCrit.Sts2.Core.Helpers.MintyRelicReminders.NotifyEndTurnRemindersChanged(); } // [PORT]
 	}
 
 	/// <summary>
@@ -1208,6 +1219,7 @@ public static class Hook
 			await model.AfterStarsSpent(amount, spender);
 			model.InvokeExecutionFinished();
 		}
+		MegaCrit.Sts2.Core.Helpers.MintyRelicReminders.NotifyCardOverlaysChanged(); // [PORT]
 	}
 
 	/// <summary>

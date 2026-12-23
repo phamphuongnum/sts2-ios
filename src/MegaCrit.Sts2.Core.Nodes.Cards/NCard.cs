@@ -731,6 +731,7 @@ public class NCard : Control, IPoolable
 			model.AfflictionChanged += OnAfflictionChanged;
 			model.EnchantmentChanged += OnEnchantmentChanged;
 			SubscribeToEnchantment(model.Enchantment);
+			MintyUiTweaks.SubscribeCardTitle(this, model); // [PORT]
 		}
 	}
 
@@ -738,6 +739,7 @@ public class NCard : Control, IPoolable
 	{
 		if (model != null)
 		{
+			MintyUiTweaks.UnsubscribeCardTitle(this, model); // [PORT]
 			model.AfflictionChanged -= OnAfflictionChanged;
 			model.EnchantmentChanged -= OnEnchantmentChanged;
 			UnsubscribeFromEnchantment(model.Enchantment);
@@ -1292,6 +1294,7 @@ public class NCard : Control, IPoolable
 		typePlaque2.Position = size;
 	}
 
+	internal void PortUpdateTitleLabel() => UpdateTitleLabel(); // [PORT]
 	private void UpdateTitleLabel()
 	{
 		string textAutoSize;
@@ -1324,6 +1327,7 @@ public class NCard : Control, IPoolable
 		_titleLabel.SetTextAutoSize(textAutoSize);
 		_titleLabel.AddThemeColorOverride(ThemeConstants.Label.FontColor, color);
 		_titleLabel.AddThemeColorOverride(ThemeConstants.Label.FontOutlineColor, color2);
+		MintyUiTweaks.UpdateModifiedCardTitle(this, _titleLabel); // [PORT]
 	}
 
 	private Color GetTitleLabelOutlineColor()

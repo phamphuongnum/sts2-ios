@@ -23,6 +23,7 @@ public abstract class RestSiteOption
 	public abstract string OptionId { get; }
 
 	protected Player Owner { get; }
+	internal Player PortOwner => Owner; // [PORT]
 
 	public LocString Title => new LocString("rest_site_ui", "OPTION_" + OptionId + ".name");
 

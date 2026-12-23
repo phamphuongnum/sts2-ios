@@ -193,6 +193,7 @@ public class NRestSiteButton : NButton
 		_labelPosition = _label.Position;
 		TaskHelper.RunSafely(AnimateIn());
 		Reload();
+		MintyRelicReminders.OnRestSiteButtonRefresh(this); // [PORT]
 	}
 
 	private async Task AnimateIn()
@@ -237,6 +238,7 @@ public class NRestSiteButton : NButton
 				_hsv.SetShaderParameter(_s, 1f);
 				_hsv.SetShaderParameter(_v, 1f);
 			}
+			MintyRelicReminders.OnRestSiteButtonRefresh(this); // [PORT]
 		}
 	}
 
@@ -285,6 +287,7 @@ public class NRestSiteButton : NButton
 
 	protected override void OnPress()
 	{
+		MintyRelicReminders.OnRestSiteButtonPressed(this); // [PORT]
 		if (!_isUnclickable)
 		{
 			base.OnPress();

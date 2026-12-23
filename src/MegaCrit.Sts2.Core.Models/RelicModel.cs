@@ -393,7 +393,7 @@ public abstract class RelicModel : AbstractModel
 			span[index] = HoverTip;
 			List<IHoverTip> list2 = list;
 			list2.AddRange(ExtraHoverTips);
-			return list2;
+			return MintyRelicReminders.AppendHistoryCourseTip(this, list2); // [PORT]
 		}
 	}
 

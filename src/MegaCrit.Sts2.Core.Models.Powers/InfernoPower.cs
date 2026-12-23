@@ -52,5 +52,6 @@ public sealed class InfernoPower : PowerModel
 	{
 		AssertMutable();
 		DynamicVars["SelfDamage"].BaseValue++;
+		MintyCombatTweaks.RefreshPowerDisplays(this); // [PORT]
 	}
 }

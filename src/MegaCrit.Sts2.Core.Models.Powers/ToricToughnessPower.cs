@@ -30,6 +30,7 @@ public sealed class ToricToughnessPower : PowerModel
 	{
 		AssertMutable();
 		DynamicVars.Block.BaseValue = block;
+		MegaCrit.Sts2.Core.Helpers.MintyCombatTweaks.RefreshPowerDisplays(this); // [PORT]
 	}
 
 	public override async Task AfterBlockCleared(Creature creature)

@@ -461,6 +461,7 @@ public class NRewardsScreen : Control, IOverlayScreen, IScreenContext
 			DefaultFocusedControl.TryGrabFocus();
 		}
 		TaskHelper.RunSafely(RelicFtueCheck());
+		MintyUiTweaks.ReorderRewards(_rewardButtons, _rewardsContainer); // [PORT]
 		Callable.From(UpdateScreenState).CallDeferred();
 	}
 
@@ -510,6 +511,7 @@ public class NRewardsScreen : Control, IOverlayScreen, IScreenContext
 
 	private void UpdateScreenState()
 	{
+		MintyUiTweaks.ReorderRewards(_rewardButtons, _rewardsContainer); // [PORT]
 		if (_rewardButtons.Count == 0)
 		{
 			if (!RunManager.Instance.RewardsSetSynchronizer.IsRewardsSetCompleted(_rewardsSet))

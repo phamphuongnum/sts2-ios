@@ -385,6 +385,7 @@ public class NHandCardHolder : NCardHolder
 		nHandCardHolder.Name = $"{nHandCardHolder.GetType().Name}-{card.Model.Id}";
 		nHandCardHolder.SetCard(card);
 		nHandCardHolder._hand = hand;
+		MintyRelicReminders.RefreshCardOverlay(nHandCardHolder); // [PORT]
 		return nHandCardHolder;
 	}
 

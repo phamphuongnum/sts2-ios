@@ -226,6 +226,7 @@ public class NPower : Control
 		shaderMaterial.SetShaderParameter(_pulse, 0);
 	}
 
+	internal void PortRefreshAmount() => RefreshAmount(); // [PORT]
 	private void RefreshAmount()
 	{
 		if (_model != null)
@@ -237,6 +238,7 @@ public class NPower : Control
 		{
 			_amountLabel.SetTextAutoSize(string.Empty);
 		}
+		MintyCombatTweaks.RefreshSecondAmount(this, _model, _amountLabel); // [PORT]
 	}
 
 	private void OnDisplayAmountChanged()
@@ -285,6 +287,7 @@ public class NPower : Control
 			Model.Owner.Revived += OnOwnerRevived;
 			Model.PulsingStarted += OnPulsingStarted;
 			Model.PulsingStopped += OnPulsingStopped;
+			MintyCombatTweaks.SubscribePower(this, _model); // [PORT]
 		}
 	}
 
@@ -292,6 +295,7 @@ public class NPower : Control
 	{
 		if (_model != null)
 		{
+			MintyCombatTweaks.UnsubscribePower(this, _model); // [PORT]
 			Model.DisplayAmountChanged -= OnDisplayAmountChanged;
 			Model.Flashed -= OnPowerFlashed;
 			Model.Removed -= OnPowerRemoved;

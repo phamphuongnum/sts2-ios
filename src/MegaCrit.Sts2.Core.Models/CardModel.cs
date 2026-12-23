@@ -834,7 +834,7 @@ public abstract class CardModel : AbstractModel
 		{
 			if (!ShouldGlowGoldInternal)
 			{
-				return Enchantment?.ShouldGlowGold ?? false;
+				return (Enchantment?.ShouldGlowGold ?? false) || MintyRelicReminders.ShouldGlowGold(this); // [PORT]
 			}
 			return true;
 		}

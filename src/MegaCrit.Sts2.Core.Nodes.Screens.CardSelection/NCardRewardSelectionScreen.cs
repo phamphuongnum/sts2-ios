@@ -381,6 +381,7 @@ public class NCardRewardSelectionScreen : Control, IOverlayScreen, IScreenContex
 	/// it represents the index of an alternative option.</returns>
 	public async Task<int?> OptionSelected()
 	{
+		MintyRelicReminders.RefreshCardRewardReminders(_banner, _options.Count); // [PORT]
 		_completionSource = new TaskCompletionSource<int?>();
 		return await _completionSource.Task;
 	}

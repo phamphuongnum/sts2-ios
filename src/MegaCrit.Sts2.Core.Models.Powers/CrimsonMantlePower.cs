@@ -37,5 +37,6 @@ public sealed class CrimsonMantlePower : PowerModel
 	{
 		AssertMutable();
 		DynamicVars["SelfDamage"].BaseValue++;
+		MegaCrit.Sts2.Core.Helpers.MintyCombatTweaks.RefreshPowerDisplays(this); // [PORT]
 	}
 }

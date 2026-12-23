@@ -53,14 +53,14 @@ internal static class Bs2MenuOverlay
 		var pill = new Button
 		{
 			Name = "Bs2PillButton",
-			Text = "BS2",
+			Text = "MOD",
 			FocusMode = Control.FocusModeEnum.None,
 			AnchorLeft = 0.5f,
 			AnchorRight = 0.5f,
 			AnchorTop = 0f,
 			AnchorBottom = 0f,
 			OffsetLeft = 152f,
-			OffsetRight = 242f,
+			OffsetRight = 250f,
 			OffsetTop = PortSafeArea.TopInset + 6f,
 			OffsetBottom = PortSafeArea.TopInset + 46f,
 		};
@@ -224,7 +224,7 @@ internal static class Bs2MenuOverlay
 		header.AddThemeConstantOverride("separation", 12);
 		var title = new Label
 		{
-			Text = "BetterSpire2 (iOS)",
+			Text = "Mod Settings (iOS)",
 			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
 			VerticalAlignment = VerticalAlignment.Center,
 		};
@@ -260,6 +260,7 @@ internal static class Bs2MenuOverlay
 		list.AddThemeConstantOverride("separation", 10);
 		scroll.AddChild(list);
 
+		AddSectionHeader(list, "── BetterSpire2 ──");
 		AddToggle(list, "Tổng sát thương multi-hit (quái)", Bs2Settings.MultiHitTotals, v =>
 		{
 			Bs2Settings.MultiHitTotals = v;
@@ -329,6 +330,80 @@ internal static class Bs2MenuOverlay
 			Bs2Settings.Clock24Hour = v;
 			Bs2Settings.Save();
 			Bs2HudWidgets.UpdateClock(Time.GetTicksMsec() + 2000UL);
+		});
+
+		AddSectionHeader(list, "── Minty Spire 2 ──");
+		AddToggle(list, "Tăng tốc xào bài (2x)", MintySettings.FasterShuffle, v =>
+		{
+			MintySettings.FasterShuffle = v;
+			MintySettings.Save();
+		});
+		AddToggle(list, "Hiện số thứ 2 trên Power", MintySettings.TwoAmountPowers, v =>
+		{
+			MintySettings.TwoAmountPowers = v;
+			MintySettings.Save();
+		});
+		AddToggle(list, "Icon Relic nhắc trên bài tay", MintySettings.CardOverlayReminders, v =>
+		{
+			MintySettings.CardOverlayReminders = v;
+			MintySettings.Save();
+			MintyRelicReminders.NotifyCardOverlaysChanged();
+		});
+		AddToggle(list, "Viền vàng bài tay khi Relic kích hoạt", MintySettings.RelicCardGlow, v =>
+		{
+			MintySettings.RelicCardGlow = v;
+			MintySettings.Save();
+		});
+		AddToggle(list, "Relic nhắc cạnh nút End Turn", MintySettings.EndTurnButtonReminders, v =>
+		{
+			MintySettings.EndTurnButtonReminders = v;
+			MintySettings.Save();
+			MintyRelicReminders.NotifyEndTurnRemindersChanged();
+		});
+		AddToggle(list, "Relic nhắc Rest/Reward & Foul Potion", MintySettings.OutOfCombatReminders, v =>
+		{
+			MintySettings.OutOfCombatReminders = v;
+			MintySettings.Save();
+		});
+		AddToggle(list, "Xem trước HP hồi tại Rest Site", MintySettings.RestHealPreview, v =>
+		{
+			MintySettings.RestHealPreview = v;
+			MintySettings.Save();
+		});
+		AddToggle(list, "Xem trước vàng còn lại ở Shop", MintySettings.ShopCostPreview, v =>
+		{
+			MintySettings.ShopCostPreview = v;
+			MintySettings.Save();
+		});
+		AddToggle(list, "Giá xóa bài trong Deck View", MintySettings.ShowCardRemovalCost, v =>
+		{
+			MintySettings.ShowCardRemovalCost = v;
+			MintySettings.Save();
+		});
+		AddToggle(list, "Đổi màu tên bài đã cường hóa", MintySettings.HighlightModifiedCards, v =>
+		{
+			MintySettings.HighlightModifiedCards = v;
+			MintySettings.Save();
+		});
+		AddToggle(list, "Tự xếp lại thứ tự phần thưởng", MintySettings.ChangeRewardOrder, v =>
+		{
+			MintySettings.ChangeRewardOrder = v;
+			MintySettings.Save();
+		});
+		AddToggle(list, "Ghim highlight chú giải bản đồ", MintySettings.StickyMapLegend, v =>
+		{
+			MintySettings.StickyMapLegend = v;
+			MintySettings.Save();
+		});
+		AddToggle(list, "Ẩn tooltip từ khóa cơ bản", MintySettings.HideCommonKeywordTooltips, v =>
+		{
+			MintySettings.HideCommonKeywordTooltips = v;
+			MintySettings.Save();
+		});
+		AddToggle(list, "Tooltip lá bài & hiệu ứng History Course", MintySettings.HistoryCourseTooltip, v =>
+		{
+			MintySettings.HistoryCourseTooltip = v;
+			MintySettings.Save();
 		});
 
 		// Action row
@@ -445,6 +520,20 @@ internal static class Bs2MenuOverlay
 		button.AddThemeStyleboxOverride("pressed", active);
 		button.AddThemeStyleboxOverride("disabled", disabled);
 		button.AddThemeColorOverride("font_disabled_color", new Color(0.55f, 0.58f, 0.62f, 0.75f));
+	}
+
+	private static void AddSectionHeader(VBoxContainer parent, string text)
+	{
+		var header = new Label
+		{
+			Text = text,
+			HorizontalAlignment = HorizontalAlignment.Center,
+			CustomMinimumSize = new Vector2(0f, 44f),
+			VerticalAlignment = VerticalAlignment.Center,
+		};
+		header.AddThemeFontSizeOverride("font_size", 24);
+		header.AddThemeColorOverride("font_color", new Color(0.62f, 0.82f, 1f, 0.95f));
+		parent.AddChild(header);
 	}
 
 	private static void AddToggle(VBoxContainer parent, string text, bool initialValue, Action<bool> onChanged)

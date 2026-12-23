@@ -61,6 +61,7 @@ public sealed class BookOfFiveRings : RelicModel
 		}
 	}
 
+	internal int PortCardsAddedSinceLastTrigger => CardsAddedSinceLastTrigger; // [PORT]
 	private int CardsAddedSinceLastTrigger => CardsAdded % DynamicVars.Cards.IntValue;
 
 	protected override IEnumerable<DynamicVar> CanonicalVars => new _003C_003Ez__ReadOnlyArray<DynamicVar>(new DynamicVar[2]

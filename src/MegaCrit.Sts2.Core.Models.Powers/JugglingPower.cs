@@ -17,6 +17,7 @@ public sealed class JugglingPower : PowerModel
 	{
 		public int attacksPlayedThisTurn;
 	}
+	internal int PortAttacksPlayedThisTurn => GetInternalData<Data>().attacksPlayedThisTurn; // [PORT]
 
 	public override PowerType Type => PowerType.Buff;
 
@@ -40,6 +41,7 @@ public sealed class JugglingPower : PowerModel
 			return;
 		}
 		GetInternalData<Data>().attacksPlayedThisTurn++;
+		MegaCrit.Sts2.Core.Helpers.MintyCombatTweaks.RefreshPowerDisplays(this); // [PORT]
 		if (GetInternalData<Data>().attacksPlayedThisTurn == 3)
 		{
 			Flash();
@@ -58,6 +60,7 @@ public sealed class JugglingPower : PowerModel
 			return Task.CompletedTask;
 		}
 		GetInternalData<Data>().attacksPlayedThisTurn = 0;
+		MegaCrit.Sts2.Core.Helpers.MintyCombatTweaks.RefreshPowerDisplays(this); // [PORT]
 		return Task.CompletedTask;
 	}
 }

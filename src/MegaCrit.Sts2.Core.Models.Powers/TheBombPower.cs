@@ -33,6 +33,7 @@ public sealed class TheBombPower : PowerModel
 	{
 		AssertMutable();
 		DynamicVars.Damage.BaseValue = damage;
+		MintyCombatTweaks.RefreshPowerDisplays(this); // [PORT]
 	}
 
 	public override async Task BeforeSideTurnEnd(PlayerChoiceContext choiceContext, CombatSide side, IEnumerable<Creature> participants)

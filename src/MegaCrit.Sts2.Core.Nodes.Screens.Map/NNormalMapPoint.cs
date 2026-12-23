@@ -279,6 +279,7 @@ public class NNormalMapPoint : NMapPoint
 		return ImageHelper.GetImagePath("atlases/ui_atlas.sprites/map/icons/" + filename + ".tres");
 	}
 
+	internal static string PortOutlinePath(string filename) => OutlinePath(filename); // [PORT]
 	private static string OutlinePath(string filename)
 	{
 		return ImageHelper.GetImagePath("atlases/compressed.sprites/map/" + filename + "_outline.tres");
@@ -333,6 +334,7 @@ public class NNormalMapPoint : NMapPoint
 		RefreshColorInstantly();
 		Disable();
 		Bs2HudWidgets.AttachShopRemovePriceTooltip(this); // [PORT]
+		MintyUiTweaks.PreservePinnedMapHighlight(this); // [PORT]
 	}
 
 	public override void _EnterTree()
@@ -399,6 +401,7 @@ public class NNormalMapPoint : NMapPoint
 			_elapsedTime = 3.926991f;
 		}
 		AnimUnhover();
+		MintyUiTweaks.PreservePinnedMapHighlight(this); // [PORT]
 	}
 
 	protected override void OnPress()
@@ -467,6 +470,7 @@ public class NNormalMapPoint : NMapPoint
 		}
 	}
 
+	internal void PortAnimHover() => AnimHover(); // [PORT]
 	private void AnimHover()
 	{
 		_tween?.Kill();
@@ -509,6 +513,7 @@ public class NNormalMapPoint : NMapPoint
 		{
 			AnimUnhover();
 		}
+		MintyUiTweaks.PreservePinnedMapHighlight(this); // [PORT]
 	}
 
 	/// <summary>

@@ -194,6 +194,7 @@ public class NHoverTipSet : Control
 
 	public static NHoverTipSet? CreateAndShow(Control owner, IEnumerable<IHoverTip> hoverTips, HoverTipAlignment alignment = HoverTipAlignment.None)
 	{
+		hoverTips = MintyUiTweaks.FilterHoverTips(hoverTips); // [PORT]
 		if (shouldBlockHoverTips)
 		{
 			return null;

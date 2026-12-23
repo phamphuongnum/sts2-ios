@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -203,6 +203,7 @@ public class NDeckViewScreen : NCardsViewScreen
 			array[i].FocusNeighborLeft = ((i > 0) ? array[i - 1].GetPath() : array[i].GetPath());
 			array[i].FocusNeighborRight = ((i < array.Length - 1) ? array[i + 1].GetPath() : array[i].GetPath());
 		}
+		MintyUiTweaks.AttachDeckRemovalCost(this, _player); // [PORT]
 	}
 
 	protected override void ConnectSignals()

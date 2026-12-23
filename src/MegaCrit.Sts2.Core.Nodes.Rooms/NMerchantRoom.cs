@@ -193,6 +193,7 @@ public class NMerchantRoom : Control, IScreenContext, IRoomWithProceedButton
 		_characterContainer = GetNode<Control>("%CharacterContainer");
 		NMapScreen.Instance.SetTravelEnabled(enabled: true);
 		NGame.Instance.SetScreenShakeTarget(this);
+		MintyUiTweaks.OnMerchantRoomReady(this); // [PORT]
 		AfterRoomIsLoaded();
 	}
 

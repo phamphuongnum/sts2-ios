@@ -25,6 +25,7 @@ public abstract class CombatHistoryEntry
 	/// difference between the two.
 	/// </summary>
 	private int RoundNumber { get; }
+	internal int PortRoundNumber => RoundNumber; // [PORT]
 
 	/// <summary>
 	/// Which side's turn was it when this action occurred?

@@ -400,6 +400,7 @@ public class NEndTurnButton : NButton
 		_viewport = GetViewport();
 		_glowTexture = PreloadManager.Cache.GetCompressedTexture2D(EndTurnButtonGlowPath);
 		_normalTexture = PreloadManager.Cache.GetCompressedTexture2D(EndTurnButtonPath);
+		MintyRelicReminders.OnEndTurnButtonReady(this); // [PORT]
 	}
 
 	public override void _EnterTree()
@@ -414,6 +415,7 @@ public class NEndTurnButton : NButton
 
 	public override void _ExitTree()
 	{
+		MintyRelicReminders.OnEndTurnButtonExitTree(this); // [PORT]
 		base._ExitTree();
 		_positionTween?.Kill();
 		_hoverTween?.Kill();

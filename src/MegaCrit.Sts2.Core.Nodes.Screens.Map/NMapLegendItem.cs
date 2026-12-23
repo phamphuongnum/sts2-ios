@@ -97,6 +97,7 @@ public class NMapLegendItem : NButton
 		SetLocalizedFields(Name);
 		SetMapPointType(Name);
 		_icon = GetNode<TextureRect>("Icon");
+		MegaCrit.Sts2.Core.Helpers.MintyUiTweaks.OnMapLegendReady(this, _pointType); // [PORT]
 	}
 
 	/// <summary>

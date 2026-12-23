@@ -17,6 +17,7 @@ public sealed class VoidFormPower : PowerModel
 	{
 		public int cardsPlayedThisTurn;
 	}
+	internal int PortCardsPlayedThisTurn => GetInternalData<Data>().cardsPlayedThisTurn; // [PORT]
 
 	private NVoidFormVfx? _vfx;
 
@@ -105,6 +106,7 @@ public sealed class VoidFormPower : PowerModel
 		if (cardPlay.Card.Owner.Creature == Owner && cardPlay != null && !cardPlay.IsAutoPlay && cardPlay.IsLastInSeries)
 		{
 			GetInternalData<Data>().cardsPlayedThisTurn++;
+			MegaCrit.Sts2.Core.Helpers.MintyCombatTweaks.RefreshPowerDisplays(this); // [PORT]
 		}
 		if (GetInternalData<Data>().cardsPlayedThisTurn >= Amount)
 		{
@@ -120,6 +122,7 @@ public sealed class VoidFormPower : PowerModel
 			return Task.CompletedTask;
 		}
 		GetInternalData<Data>().cardsPlayedThisTurn = 0;
+		MegaCrit.Sts2.Core.Helpers.MintyCombatTweaks.RefreshPowerDisplays(this); // [PORT]
 		Vfx?.SetActive(isActive: true);
 		return Task.CompletedTask;
 	}

@@ -91,6 +91,7 @@ public class NTopBarGold : NClickableControl
 	private Player? _player;
 
 	private MegaLabel _goldLabel;
+	internal MegaLabel PortGoldLabel => _goldLabel; // [PORT]
 
 	private MegaLabel _goldPopupLabel;
 
