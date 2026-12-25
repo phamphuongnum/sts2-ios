@@ -707,6 +707,7 @@ public class NMapScreen : Control, IScreenContext, INetCursorPositionTranslator
 		NControllerManager.Instance.Connect(NControllerManager.SignalName.ControllerDetected, Callable.From(UpdateHotkeyDisplay));
 		NInputManager.Instance.Connect(NInputManager.SignalName.InputRebound, Callable.From(UpdateHotkeyDisplay));
 		UpdateHotkeyDisplay();
+		PortMapPolish.AttachLegendToggle(this, _mapLegend); // [PORT]
 	}
 
 	public override void _Notification(int what)
@@ -1292,6 +1293,7 @@ public class NMapScreen : Control, IScreenContext, INetCursorPositionTranslator
 		{
 			DefaultFocusedControl.TryGrabFocus();
 		}
+		PortMapPolish.RefreshRouteContrast(this, _mapPointDictionary, _paths); // [PORT]
 	}
 
 	private void PlayStartOfActAnimation()
@@ -1401,6 +1403,7 @@ public class NMapScreen : Control, IScreenContext, INetCursorPositionTranslator
 		if (Visible)
 		{
 			RunManager.Instance.InputSynchronizer.StartOverridingCursorPositioning(this);
+			PortMapPolish.RefreshRouteContrast(this, _mapPointDictionary, _paths); // [PORT]
 			return;
 		}
 		_isDragging = false;

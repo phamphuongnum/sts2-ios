@@ -2,6 +2,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <os/proc.h>
 
 typedef void (*Sts2ViewDidAppearIMP)(id, SEL, BOOL);
 
@@ -9,6 +10,7 @@ static Sts2ViewDidAppearIMP sOrigGdtViewDidAppear = NULL;
 static id sAudioInterruptionObserver = nil;
 static id sLaunchBackupObserver = nil;
 static id sBackgroundBackupObserver = nil;
+static id sActiveGestureObserver = nil;
 
 static void sts2_exclude_transient_documents_from_backup(void) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
@@ -68,13 +70,30 @@ static UIRectEdge sts2_gdt_deferEdges(id self, SEL _cmd) {
     return UIRectEdgeAll;
 }
 
+// Keep the home indicator visible: when hidden, iOS does not defer the first bottom-edge swipe.
+static BOOL sts2_gdt_hidesHomeIndicator(id self, SEL _cmd) {
+    (void)self;
+    (void)_cmd;
+    return NO;
+}
+
+static void sts2_refresh_system_gestures_for_vc(UIViewController *controller) {
+    if (!controller) {
+        return;
+    }
+    if ([controller respondsToSelector:@selector(setNeedsUpdateOfScreenEdgesDeferringSystemGestures)]) {
+        [controller setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+    }
+    if ([controller respondsToSelector:@selector(setNeedsUpdateOfHomeIndicatorAutoHidden)]) {
+        [controller setNeedsUpdateOfHomeIndicatorAutoHidden];
+    }
+}
+
 static void sts2_gdt_viewDidAppear(id self, SEL _cmd, BOOL animated) {
     if (sOrigGdtViewDidAppear) {
         sOrigGdtViewDidAppear(self, _cmd, animated);
     }
-    if ([self respondsToSelector:@selector(setNeedsUpdateOfScreenEdgesDeferringSystemGestures)]) {
-        [(UIViewController *)self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
-    }
+    sts2_refresh_system_gestures_for_vc((UIViewController *)self);
 }
 
 static void sts2_install_gdt_home_indicator_deferral(void) {
@@ -89,6 +108,11 @@ static void sts2_install_gdt_home_indicator_deferral(void) {
     const char *deferTypes = baseDefer ? method_getTypeEncoding(baseDefer) : "Q@:";
     class_replaceMethod(gdtClass, deferSel, (IMP)sts2_gdt_deferEdges, deferTypes);
 
+    SEL hideSel = @selector(prefersHomeIndicatorAutoHidden);
+    Method baseHide = class_getInstanceMethod([UIViewController class], hideSel);
+    const char *hideTypes = baseHide ? method_getTypeEncoding(baseHide) : "B@:";
+    class_replaceMethod(gdtClass, hideSel, (IMP)sts2_gdt_hidesHomeIndicator, hideTypes);
+
     SEL appearSel = @selector(viewDidAppear:);
     Method appearMethod = class_getInstanceMethod(gdtClass, appearSel);
     if (appearMethod) {
@@ -99,6 +123,21 @@ static void sts2_install_gdt_home_indicator_deferral(void) {
             sOrigGdtViewDidAppear = (Sts2ViewDidAppearIMP)method_setImplementation(appearMethod, (IMP)sts2_gdt_viewDidAppear);
         }
     }
+
+    sActiveGestureObserver = [[NSNotificationCenter defaultCenter]
+        addObserverForName:UIApplicationDidBecomeActiveNotification
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(__unused NSNotification *note) {
+                    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+                        if (![scene isKindOfClass:UIWindowScene.class]) {
+                            continue;
+                        }
+                        for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                            sts2_refresh_system_gestures_for_vc(window.rootViewController);
+                        }
+                    }
+                }];
 }
 
 static void sts2_install_audio_interruption_handler(void) {
@@ -141,4 +180,37 @@ static void sts2_install_audio_interruption_handler(void) {
 __attribute__((visibility("default"), used))
 int sts2_ios_thermal_state(void) {
     return (int)[[NSProcessInfo processInfo] thermalState];
+}
+
+__attribute__((visibility("default"), used))
+int sts2_ios_available_memory_mb(void) {
+    return (int)(os_proc_available_memory() / (1024ULL * 1024ULL));
+}
+
+__attribute__((visibility("default"), used))
+void sts2_ios_haptic_impact(int style) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (style == 0) {
+            UISelectionFeedbackGenerator *generator = [[UISelectionFeedbackGenerator alloc] init];
+            [generator prepare];
+            [generator selectionChanged];
+            return;
+        }
+        UIImpactFeedbackStyle impact = (style == 1) ? UIImpactFeedbackStyleMedium : UIImpactFeedbackStyleLight;
+        UIImpactFeedbackGenerator *generator = [[UIImpactFeedbackGenerator alloc] initWithStyle:impact];
+        [generator prepare];
+        [generator impactOccurred];
+    });
+}
+
+__attribute__((visibility("default"), used))
+void sts2_ios_haptic_notify(int kind) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UINotificationFeedbackType type = (kind == 1) ? UINotificationFeedbackTypeWarning
+                                        : (kind == 2) ? UINotificationFeedbackTypeError
+                                                      : UINotificationFeedbackTypeSuccess;
+        UINotificationFeedbackGenerator *generator = [[UINotificationFeedbackGenerator alloc] init];
+        [generator prepare];
+        [generator notificationOccurred:type];
+    });
 }

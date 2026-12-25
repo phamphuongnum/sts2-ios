@@ -309,6 +309,7 @@ public abstract class NMapPoint : NButton
 	{
 		if (IsTravelable && (Point.coord.row != 0 || !TestMode.IsOff || SaveManager.Instance.SeenFtue("map_select_ftue")) && _screen.Drawings.GetLocalDrawingMode() == DrawingMode.None && (_screen.IsNodeOnScreen(this) || !NControllerManager.Instance.IsUsingDirectionalNavigation))
 		{
+			MegaCrit.Sts2.Core.Helpers.PortHaptics.LightTap(); // [PORT]
 			_screen.OnMapPointSelectedLocally(this);
 		}
 	}

@@ -88,7 +88,7 @@ public class NHitStop : Node
 
 	private void SetTimeScale(float timeScale)
 	{
-		Engine.SetTimeScale(timeScale);
+		Engine.SetTimeScale(timeScale * (float)PortIosSettings.EffectiveGameSpeedScale); // [PORT]
 	}
 
 	private Ease.Functions EaseForStrength(ShakeStrength strength)

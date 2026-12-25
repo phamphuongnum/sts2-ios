@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Godot;
 using MegaCrit.Sts2.Core.Assets;
@@ -9,14 +10,68 @@ using MegaCrit.Sts2.Core.Runs;
 namespace MegaCrit.Sts2.Core.Helpers;
 
 /// <summary>
-/// Event-driven iOS memory pressure responder driven by MainLoop.NotificationOsMemoryWarning (2009)
-/// and safe ReturnToMainMenu/GoToTimeline teardown helper.
+/// Event-driven iOS memory pressure responder driven by MainLoop.NotificationOsMemoryWarning (2009),
+/// startup/runtime available-memory telemetry via os_proc_available_memory(), and safe
+/// ReturnToMainMenu/GoToTimeline teardown helper.
 /// Replaces the removed PortGcPacer (no NoGCRegion, no blocking Gen2 stalls).
 /// </summary>
 internal static class PortMemoryPressure
 {
 	private const double DebounceMs = 5000.0;
 	private static double _lastWarningMs = -1e9;
+	private static unsafe delegate* unmanaged<int> _availMemFn;
+	private static bool _memFnResolved;
+
+	public static unsafe int GetAvailableMemoryMb()
+	{
+		if (!PortPlatform.IsIos)
+		{
+			return -1;
+		}
+		if (!_memFnResolved)
+		{
+			_memFnResolved = true;
+			try
+			{
+				if (NativeLibrary.TryGetExport(NativeLibrary.GetMainProgramHandle(), "sts2_ios_available_memory_mb", out nint ptr))
+				{
+					_availMemFn = (delegate* unmanaged<int>)ptr;
+				}
+			}
+			catch
+			{
+				_availMemFn = null;
+			}
+		}
+		if (_availMemFn == null)
+		{
+			return -1;
+		}
+		try
+		{
+			return _availMemFn();
+		}
+		catch
+		{
+			return -1;
+		}
+	}
+
+	public static void LogStartupMemory()
+	{
+		try
+		{
+			int availMb = GetAvailableMemoryMb();
+			long managedMb = GC.GetTotalMemory(forceFullCollection: false) / (1024L * 1024L);
+			string msg = $"Startup memory: available={availMb} MB, managed~{managedMb} MB";
+			PortLog.Info("MEM", msg);
+			Log.Info("[PortMemoryPressure] " + msg);
+		}
+		catch (Exception ex)
+		{
+			Log.Warn("[PortMemoryPressure] LogStartupMemory failed: " + ex.Message);
+		}
+	}
 
 	public static void OnMemoryWarning()
 	{
@@ -29,8 +84,11 @@ internal static class PortMemoryPressure
 
 		try
 		{
+			int availMb = GetAvailableMemoryMb();
 			long managedMb = GC.GetTotalMemory(forceFullCollection: false) / (1024L * 1024L);
-			Log.Warn($"[PortMemoryPressure] iOS memory warning received (managed~{managedMb} MB); triggering non-blocking optimized GC");
+			string msg = $"iOS memory warning received (available={availMb} MB, managed~{managedMb} MB); triggering non-blocking optimized GC";
+			PortLog.Warn("MEM", msg);
+			Log.Warn("[PortMemoryPressure] " + msg);
 			GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
 		}
 		catch (Exception ex)

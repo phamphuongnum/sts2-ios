@@ -18,6 +18,8 @@ internal static class Bs2MenuOverlay
 	private static ColorRect? _backdrop;
 	private static Button? _resetRoundBtn;
 	private static Button? _restartRunBtn;
+	private static Button? _speedBtn;
+	private static Label? _ramLabel;
 	private static ulong _resetConfirmUntilMs;
 	private static ulong _restartConfirmUntilMs;
 	private static float _lastTopInset = -1f;
@@ -154,6 +156,15 @@ internal static class Bs2MenuOverlay
 		{
 			_restartRunBtn.Disabled = !canAct;
 			_restartRunBtn.Text = "Restart Run";
+		}
+		if (_speedBtn != null && GodotObject.IsInstanceValid(_speedBtn))
+		{
+			_speedBtn.Text = PortIosSettings.FormatGameSpeedLabel();
+		}
+		if (_ramLabel != null && GodotObject.IsInstanceValid(_ramLabel))
+		{
+			int availMb = PortMemoryPressure.GetAvailableMemoryMb();
+			_ramLabel.Text = availMb >= 0 ? $"RAM khả dụng: {availMb} MB" : "RAM khả dụng: N/A (Desktop)";
 		}
 		_resetConfirmUntilMs = 0UL;
 		_restartConfirmUntilMs = 0UL;
@@ -405,6 +416,85 @@ internal static class Bs2MenuOverlay
 			MintySettings.HistoryCourseTooltip = v;
 			MintySettings.Save();
 		});
+
+		AddSectionHeader(list, "── iOS Polish ──");
+		AddToggle(list, "Rung phản hồi (Taptic Haptics)", PortIosSettings.HapticsEnabled, v =>
+		{
+			PortIosSettings.HapticsEnabled = v;
+			PortIosSettings.Save();
+			if (v)
+			{
+				PortHaptics.Selection();
+			}
+		});
+		AddToggle(list, "Chống chạm nhầm phần thưởng nhảy dòng", PortIosSettings.RewardTapGuard, v =>
+		{
+			PortIosSettings.RewardTapGuard = v;
+			PortIosSettings.Save();
+			if (!v)
+			{
+				PortRewardTapGuard.RestoreAll();
+			}
+		});
+		AddToggle(list, "Tăng tương phản nhánh bản đồ", PortIosSettings.MapRouteContrast, v =>
+		{
+			PortIosSettings.MapRouteContrast = v;
+			PortIosSettings.Save();
+			PortMapPolish.OnSettingsChanged();
+		});
+		AddToggle(list, "Thu gọn bảng Chú giải bản đồ", PortIosSettings.CollapsibleMapLegend, v =>
+		{
+			PortIosSettings.CollapsibleMapLegend = v;
+			PortIosSettings.Save();
+			PortMapPolish.OnSettingsChanged();
+		});
+
+		var speedRow = new HBoxContainer
+		{
+			CustomMinimumSize = new Vector2(0f, 58f),
+			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+		};
+		speedRow.AddThemeConstantOverride("separation", 12);
+		var speedTitle = new Label
+		{
+			Text = "Tốc độ game (giữ qua Boss HitStop)",
+			SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+			VerticalAlignment = VerticalAlignment.Center,
+		};
+		speedTitle.AddThemeFontSizeOverride("font_size", 26);
+		speedTitle.AddThemeColorOverride("font_color", new Color(0.95f, 0.97f, 1f, 1f));
+		speedRow.AddChild(speedTitle);
+		var speedBtn = new Button
+		{
+			Text = PortIosSettings.FormatGameSpeedLabel(),
+			CustomMinimumSize = new Vector2(116f, 48f),
+			FocusMode = Control.FocusModeEnum.None,
+			SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+		};
+		speedBtn.AddThemeFontSizeOverride("font_size", 24);
+		speedBtn.AddThemeColorOverride("font_color", Colors.White);
+		ApplyActionButtonStyle(speedBtn, new Color(0.18f, 0.34f, 0.56f, 1f), new Color(0.45f, 0.7f, 0.95f, 0.9f));
+		speedBtn.Pressed += () =>
+		{
+			PortIosSettings.CycleGameSpeed();
+			speedBtn.Text = PortIosSettings.FormatGameSpeedLabel();
+			PortHaptics.Selection();
+		};
+		speedRow.AddChild(speedBtn);
+		list.AddChild(speedRow);
+		_speedBtn = speedBtn;
+
+		var ramLabel = new Label
+		{
+			Text = "RAM khả dụng: -- MB",
+			HorizontalAlignment = HorizontalAlignment.Center,
+			CustomMinimumSize = new Vector2(0f, 40f),
+			VerticalAlignment = VerticalAlignment.Center,
+		};
+		ramLabel.AddThemeFontSizeOverride("font_size", 22);
+		ramLabel.AddThemeColorOverride("font_color", new Color(0.75f, 0.85f, 0.95f, 0.85f));
+		list.AddChild(ramLabel);
+		_ramLabel = ramLabel;
 
 		// Action row
 		var sep = new HSeparator();

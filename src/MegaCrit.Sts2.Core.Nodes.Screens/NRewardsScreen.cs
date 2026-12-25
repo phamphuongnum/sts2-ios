@@ -462,6 +462,7 @@ public class NRewardsScreen : Control, IOverlayScreen, IScreenContext
 		}
 		TaskHelper.RunSafely(RelicFtueCheck());
 		MintyUiTweaks.ReorderRewards(_rewardButtons, _rewardsContainer); // [PORT]
+		PortRewardTapGuard.Register(this, _rewardsWindow, _rewardsContainer); // [PORT]
 		Callable.From(UpdateScreenState).CallDeferred();
 	}
 
@@ -635,6 +636,7 @@ public class NRewardsScreen : Control, IOverlayScreen, IScreenContext
 
 	public void AfterOverlayClosed()
 	{
+		SetProcess(false); if (_fadeTween != null && _fadeTween.IsValid()) { _fadeTween.Kill(); _fadeTween = null; } PortRewardTapGuard.Unregister(this); // [PORT]
 		_proceedButton.Disable();
 		RunManager.Instance.RewardsSetSynchronizer.RewardsSkippedDuringRoomExit -= BeforeRoomExit;
 		this.QueueFreeSafely();

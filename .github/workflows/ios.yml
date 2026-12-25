@@ -17,6 +17,11 @@ on:
         required: false
         type: boolean
         default: false
+      increased_memory:
+        description: 'Add com.apple.developer.kernel.increased-memory-limit to sts2.entitlements (test only if your signing profile supports it)'
+        required: false
+        type: boolean
+        default: false
       runner:
         description: 'macOS runner (macos-15-intel avoids long queue; macos-15 is Apple Silicon)'
         required: false
@@ -40,6 +45,7 @@ jobs:
     env:
       BUNDLE_ID: ${{ inputs.bundle_id || 'com.example.sts2' }}
       BUNDLE_PCK: ${{ inputs.bundle_pck && 'true' || 'false' }}
+      INCREASED_MEMORY: ${{ inputs.increased_memory && 'true' || 'false' }}
       GAME_VERSION: v0.111.1
       IPA_RELEASE_TAG: ios-dev
       FW_REPO: ${{ github.repository }}
@@ -184,16 +190,24 @@ jobs:
             python3 tools/patch_pbxproj.py sts2.xcodeproj/project.pbxproj --no-pck
           fi
           python3 tools/patch_app_sources.py sts2.xcodeproj/project.pbxproj
+          if [ "${INCREASED_MEMORY}" = "true" ]; then
+            echo "Injecting com.apple.developer.kernel.increased-memory-limit into sts2/sts2.entitlements"
+            /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.kernel.increased-memory-limit" sts2/sts2.entitlements >/dev/null 2>&1 || true
+            /usr/libexec/PlistBuddy -c "Add :com.apple.developer.kernel.increased-memory-limit bool true" sts2/sts2.entitlements
+          fi
           bash tools/archive_unsigned.sh "$BUNDLE_ID"
           APP="build/sts2.xcarchive/Products/Applications/sts2.app"
           python3 tools/disable_dylib_path.py "$APP/sts2" "$APP/sts2.new" fmod.ios.template_release "@rpath/fmod-disabled.framework/fmod-disabled"
           mv "$APP/sts2.new" "$APP/sts2"
           chmod +x "$APP/sts2"
-          if ! xcrun dyld_info -exports "$APP/sts2" | grep -F "sts2_ios_thermal_state"; then
-            echo "::error::Expected symbol sts2_ios_thermal_state is not exported by $APP/sts2"
-            xcrun nm -gU "$APP/sts2" | grep -i thermal || true
-            exit 1
-          fi
+          EXPORTS_OUT="$(xcrun dyld_info -exports "$APP/sts2")"
+          for sym in sts2_ios_thermal_state sts2_ios_available_memory_mb sts2_ios_haptic_impact; do
+            if ! printf '%s\n' "$EXPORTS_OUT" | grep -F "$sym" >/dev/null; then
+              echo "::error::Expected symbol $sym is not exported by $APP/sts2"
+              xcrun nm -gU "$APP/sts2" | grep -i sts2_ios || true
+              exit 1
+            fi
+          done
           FMOD="$APP/Frameworks/fmod.ios.template_release.framework/fmod.ios.template_release"
           python3 tools/weaken_fmod_bind.py "$FMOD"
           python3 tools/weaken_fmod_bind.py --check "$FMOD"

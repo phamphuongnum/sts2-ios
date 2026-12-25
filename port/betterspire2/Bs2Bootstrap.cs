@@ -18,6 +18,9 @@ internal static class Bs2Bootstrap
 		_initialized = true;
 		Bs2Settings.Load();
 		MintySettings.Load();
+		PortIosSettings.Load();
+		PortIosSettings.ApplyGameSpeed();
+		PortMemoryPressure.LogStartupMemory();
 		Bs2MenuOverlay.Attach(window);
 		if (Bs2Settings.ShowClock)
 		{
@@ -34,6 +37,7 @@ internal static class Bs2Bootstrap
 		}
 		Bs2MenuOverlay.Update();
 		Bs2HudWidgets.UpdateClock((ulong)nowMs);
+		PortRewardTapGuard.Update(nowMs);
 	}
 
 	public static void OnInput(InputEvent inputEvent)
@@ -78,5 +82,7 @@ internal static class Bs2Bootstrap
 		Bs2DamageTracker.Hide();
 		Bs2HandBadge.ClearCache();
 		Bs2MenuOverlay.CloseMenu();
+		PortRewardTapGuard.RestoreAll();
+		PortMapPolish.ClearCache();
 	}
 }

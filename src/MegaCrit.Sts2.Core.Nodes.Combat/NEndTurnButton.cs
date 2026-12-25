@@ -580,6 +580,7 @@ public class NEndTurnButton : NButton
 	{
 		if (CanTurnBeEnded)
 		{
+			MegaCrit.Sts2.Core.Helpers.PortHaptics.PrimaryTap(); // [PORT]
 			_glowEnableTween?.Kill();
 			_glowEnableTween = CreateTween().SetParallel();
 			_glowEnableTween.TweenProperty(_glow, "modulate:a", 0f, 0.5).SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Expo);

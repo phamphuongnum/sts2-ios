@@ -173,6 +173,7 @@ internal static class PortCardPreview
 		}
 
 		SfxCmd.Play("event:/sfx/ui/clicks/ui_click");
+		PortHaptics.Selection();
 		return true;
 	}
 

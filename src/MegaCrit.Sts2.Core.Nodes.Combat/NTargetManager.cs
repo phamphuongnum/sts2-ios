@@ -427,6 +427,7 @@ public class NTargetManager : Node2D
 		_completionSource.SetResult(cancel ? null : HoveredNode);
 		LastTargetingFinishedFrame = GetTree().GetFrame();
 		EmitSignal(SignalName.TargetingEnded);
+		MegaCrit.Sts2.Core.Helpers.PortHaptics.OnTargetingEnded(); // [PORT]
 		_targetMode = TargetMode.None;
 		_targetingArrow.StopDrawing();
 		if (HoveredNode is NCreature nCreature)
@@ -597,6 +598,7 @@ public class NTargetManager : Node2D
 			_targetingArrow.SetHighlightingOn(creature.Entity.IsEnemy);
 			creature.ShowSingleSelectReticle();
 			EmitSignal(SignalName.CreatureHovered, creature);
+			MegaCrit.Sts2.Core.Helpers.PortHaptics.OnCreatureHovered(creature); // [PORT]
 			if (_targetMode == TargetMode.Controller)
 			{
 				_targetingArrow.UpdateDrawingTo(creature.VfxSpawnPosition);

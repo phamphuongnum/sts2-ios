@@ -281,6 +281,7 @@ public abstract class NCardPlay : Node
 		if (GodotObject.IsInstanceValid(this))
 		{
 			EmitSignal(SignalName.Finished, isFinished);
+			if (isFinished) MegaCrit.Sts2.Core.Helpers.PortHaptics.PrimaryTap(); // [PORT]
 			this.QueueFreeSafely();
 		}
 	}
